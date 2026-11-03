@@ -50,6 +50,8 @@ export const api = {
   createUser: (data: any) => apiRequest('/users', { method: 'POST', body: JSON.stringify(data) }),
   updateUser: (id: string, data: any) =>
     apiRequest(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  resetPassword: (id: string, novaSenha?: string) =>
+    apiRequest(`/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ novaSenha }) }),
 
   // Categorias & Chamados
   getCategories: () => apiRequest('/tickets/categories'),

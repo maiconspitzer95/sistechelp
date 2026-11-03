@@ -16,6 +16,7 @@ export interface AuthenticatedUser {
   setor_nome: string | null;
   setor_sigla: string | null;
   pode_atender: boolean;
+  trocar_senha?: boolean;
 }
 
 export interface AuthRequest extends Request {
@@ -33,7 +34,7 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
     const decoded = jwt.verify(token, env.JWT_SECRET) as { id: string };
 
     const sql = `
-      SELECT u.id, u.nome, u.re, u.login, u.email, u.setor_id, u.pode_atender, u.ativo,
+      SELECT u.id, u.nome, u.re, u.login, u.email, u.setor_id, u.pode_atender, u.ativo, u.trocar_senha,
              p.codigo as perfil_codigo, p.nome as perfil_nome, p.permissoes,
              s.nome as setor_nome, s.sigla as setor_sigla
       FROM usuarios u
@@ -61,6 +62,7 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
       setor_nome: row.setor_nome,
       setor_sigla: row.setor_sigla,
       pode_atender: Boolean(row.pode_atender),
+      trocar_senha: Boolean(row.trocar_senha),
     };
 
     next();

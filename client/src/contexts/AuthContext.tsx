@@ -8,7 +8,6 @@ interface AuthContextType {
   loading: boolean;
   login: (loginOrRe: string, senha: string) => Promise<void>;
   logout: () => void;
-  quickSwitchUser: (username: string) => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -51,10 +50,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   };
 
-  const quickSwitchUser = async (username: string) => {
-    await login(username, 'sistech123');
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -63,7 +58,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         login,
         logout,
-        quickSwitchUser,
         refreshUser,
       }}
     >

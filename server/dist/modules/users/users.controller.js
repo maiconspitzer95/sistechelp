@@ -8,6 +8,7 @@ exports.listUsers = listUsers;
 exports.listTechnicians = listTechnicians;
 exports.createUser = createUser;
 exports.updateUser = updateUser;
+exports.resetUserPassword = resetUserPassword;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const database_js_1 = require("../../config/database.js");
 const audit_js_1 = require("../../utils/audit.js");
@@ -22,36 +23,62 @@ async function listProfiles(req, res) {
 }
 async function listUsers(req, res) {
     try {
-        const { search, perfil, setor_id, ativo } = req.query;
-        let sql = `
-      SELECT u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, u.pode_atender, u.created_at,
+        const { search, perfil, setor_id, ativo, page = '1', limit = '20' } = req.query;
+        const pageNum = Math.max(1, parseInt(page, 10) || 1);
+        const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+        const offset = (pageNum - 1) * limitNum;
+        let whereClause = ' WHERE 1=1';
+        const params = [];
+        if (search && String(search).trim()) {
+            params.push(`%${String(search).trim()}%`);
+            whereClause += ` AND (u.nome ILIKE $${params.length} OR u.login ILIKE $${params.length} OR u.re ILIKE $${params.length} OR u.email ILIKE $${params.length} OR u.cargo ILIKE $${params.length})`;
+        }
+        if (perfil && String(perfil).trim()) {
+            params.push(String(perfil).trim());
+            whereClause += ` AND p.codigo = $${params.length}`;
+        }
+        if (setor_id && String(setor_id).trim()) {
+            params.push(String(setor_id).trim());
+            whereClause += ` AND u.setor_id = $${params.length}`;
+        }
+        if (ativo !== undefined && ativo !== '' && ativo !== 'todos') {
+            params.push(ativo === 'true');
+            whereClause += ` AND u.ativo = $${params.length}`;
+        }
+        // Contar total de registros
+        const countSql = `
+      SELECT COUNT(*) as total
+      FROM usuarios u
+      JOIN perfis p ON p.id = u.perfil_id
+      LEFT JOIN setores s ON s.id = u.setor_id
+      ${whereClause}
+    `;
+        const countRes = await (0, database_js_1.query)(countSql, params);
+        const total = parseInt(countRes.rows[0]?.total || '0', 10);
+        const totalPages = Math.ceil(total / limitNum) || 1;
+        // Buscar registros paginados
+        const dataParams = [...params, limitNum, offset];
+        const dataSql = `
+      SELECT u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, u.pode_atender, u.trocar_senha, u.created_at,
              p.codigo as perfil_codigo, p.nome as perfil_nome,
              s.id as setor_id, s.nome as setor_nome, s.sigla as setor_sigla
       FROM usuarios u
       JOIN perfis p ON p.id = u.perfil_id
       LEFT JOIN setores s ON s.id = u.setor_id
-      WHERE 1=1
+      ${whereClause}
+      ORDER BY u.nome ASC
+      LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}
     `;
-        const params = [];
-        if (search) {
-            params.push(`%${search}%`);
-            sql += ` AND (u.nome ILIKE $${params.length} OR u.login ILIKE $${params.length} OR u.re ILIKE $${params.length} OR u.email ILIKE $${params.length})`;
-        }
-        if (perfil) {
-            params.push(perfil);
-            sql += ` AND p.codigo = $${params.length}`;
-        }
-        if (setor_id) {
-            params.push(setor_id);
-            sql += ` AND u.setor_id = $${params.length}`;
-        }
-        if (ativo !== undefined && ativo !== '') {
-            params.push(ativo === 'true');
-            sql += ` AND u.ativo = $${params.length}`;
-        }
-        sql += ' ORDER BY u.nome ASC';
-        const result = await (0, database_js_1.query)(sql, params);
-        return res.json({ users: result.rows });
+        const result = await (0, database_js_1.query)(dataSql, dataParams);
+        return res.json({
+            users: result.rows,
+            pagination: {
+                total,
+                page: pageNum,
+                limit: limitNum,
+                totalPages,
+            },
+        });
     }
     catch (error) {
         console.error('Erro ao listar usuários:', error);
@@ -86,14 +113,17 @@ async function createUser(req, res) {
         if (!nome || !re || !login || !senha || !perfil_id) {
             return res.status(400).json({ error: 'Preencha todos os campos obrigatórios' });
         }
-        const checkExists = await (0, database_js_1.query)('SELECT id FROM usuarios WHERE login = $1 OR re = $2', [login.trim(), re.trim()]);
+        const checkExists = await (0, database_js_1.query)('SELECT id FROM usuarios WHERE login = $1 OR re = $2', [
+            login.trim().toLowerCase(),
+            re.trim(),
+        ]);
         if (checkExists.rows.length > 0) {
             return res.status(400).json({ error: 'Já existe um usuário com este Login ou R.E.' });
         }
         const salt = await bcryptjs_1.default.genSalt(10);
         const senhaHash = await bcryptjs_1.default.hash(senha, salt);
-        const inserted = await (0, database_js_1.query)(`INSERT INTO usuarios (nome, re, login, email, senha_hash, perfil_id, setor_id, pode_atender, cargo, ativo)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)
+        const inserted = await (0, database_js_1.query)(`INSERT INTO usuarios (nome, re, login, email, senha_hash, perfil_id, setor_id, pode_atender, cargo, ativo, trocar_senha)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, false)
        RETURNING id, nome, re, login, email, cargo, ativo, pode_atender, created_at`, [
             nome.trim(),
             re.trim(),
@@ -118,12 +148,25 @@ async function updateUser(req, res) {
     try {
         const { id } = req.params;
         const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, ativo } = req.body;
-        const currentRes = await (0, database_js_1.query)('SELECT * FROM usuarios WHERE id = $1', [id]);
+        const currentRes = await (0, database_js_1.query)(`SELECT u.*, p.codigo as perfil_codigo 
+       FROM usuarios u 
+       JOIN perfis p ON p.id = u.perfil_id 
+       WHERE u.id = $1`, [id]);
         if (currentRes.rows.length === 0) {
             return res.status(404).json({ error: 'Usuário não encontrado' });
         }
         const current = currentRes.rows[0];
+        // Proteger conta Master contra desativação ou alteração indevida de perfil
+        if (current.perfil_codigo === 'master') {
+            if (ativo === false) {
+                return res.status(400).json({ error: 'A conta Administrador Master não pode ser desativada.' });
+            }
+            if (perfil_id && perfil_id !== current.perfil_id && req.user.perfil_codigo !== 'master') {
+                return res.status(403).json({ error: 'Somente o próprio Master pode alterar atributos do Administrador Master.' });
+            }
+        }
         let senhaHash = current.senha_hash;
+        let deveTrocarSenha = current.trocar_senha;
         if (senha && senha.trim().length >= 6) {
             const salt = await bcryptjs_1.default.genSalt(10);
             senhaHash = await bcryptjs_1.default.hash(senha.trim(), salt);
@@ -139,9 +182,10 @@ async function updateUser(req, res) {
            pode_atender = COALESCE($8, pode_atender),
            cargo = COALESCE($9, cargo),
            ativo = COALESCE($10, ativo),
+           trocar_senha = COALESCE($11, trocar_senha),
            updated_at = NOW()
-       WHERE id = $11
-       RETURNING id, nome, re, login, email, cargo, ativo, pode_atender, updated_at`, [
+       WHERE id = $12
+       RETURNING id, nome, re, login, email, cargo, ativo, pode_atender, trocar_senha, updated_at`, [
             nome ? nome.trim() : null,
             re ? re.trim() : null,
             login ? login.trim().toLowerCase() : null,
@@ -152,6 +196,7 @@ async function updateUser(req, res) {
             pode_atender !== undefined ? pode_atender : null,
             cargo !== undefined ? cargo : null,
             ativo !== undefined ? ativo : null,
+            deveTrocarSenha,
             id,
         ]);
         await (0, audit_js_1.logAudit)(req, req.user.id, 'edicao_usuario', 'usuarios', id, current, updated.rows[0]);
@@ -160,5 +205,38 @@ async function updateUser(req, res) {
     catch (error) {
         console.error('Erro ao atualizar usuário:', error);
         return res.status(500).json({ error: 'Erro ao atualizar usuário' });
+    }
+}
+/**
+ * Redefinição administrativa de senha pelo Master.
+ * Define senha provisória e exige troca no próximo acesso (trocar_senha = true).
+ */
+async function resetUserPassword(req, res) {
+    try {
+        const { id } = req.params;
+        const { novaSenha = '123456' } = req.body;
+        const currentRes = await (0, database_js_1.query)('SELECT id, nome, login, re FROM usuarios WHERE id = $1', [id]);
+        if (currentRes.rows.length === 0) {
+            return res.status(404).json({ error: 'Usuário não encontrado' });
+        }
+        const current = currentRes.rows[0];
+        const salt = await bcryptjs_1.default.genSalt(10);
+        const senhaHash = await bcryptjs_1.default.hash(novaSenha, salt);
+        await (0, database_js_1.query)(`UPDATE usuarios 
+       SET senha_hash = $1, trocar_senha = true, updated_at = NOW() 
+       WHERE id = $2`, [senhaHash, id]);
+        await (0, audit_js_1.logAudit)(req, req.user.id, 'redefinicao_senha_master', 'usuarios', id, null, {
+            usuario: current.login,
+            re: current.re,
+            exige_troca: true,
+        });
+        return res.json({
+            message: `Senha do colaborador ${current.nome} redefinida com sucesso para a credencial temporária. A troca de senha será exigida no próximo acesso.`,
+            tempPassword: novaSenha,
+        });
+    }
+    catch (error) {
+        console.error('Erro ao redefinir senha do usuário:', error);
+        return res.status(500).json({ error: 'Erro ao redefinir senha do colaborador' });
     }
 }

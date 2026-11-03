@@ -9,4 +9,5 @@ router.get('/technicians', auth_js_1.authMiddleware, users_controller_js_1.listT
 router.get('/', auth_js_1.authMiddleware, users_controller_js_1.listUsers);
 router.post('/', auth_js_1.authMiddleware, (0, auth_js_1.requireRole)(['master', 'gestor']), users_controller_js_1.createUser);
 router.put('/:id', auth_js_1.authMiddleware, (0, auth_js_1.requireRole)(['master', 'gestor']), users_controller_js_1.updateUser);
+router.post('/:id/reset-password', auth_js_1.authMiddleware, (0, auth_js_1.requireRole)(['master']), users_controller_js_1.resetUserPassword);
 exports.default = router;

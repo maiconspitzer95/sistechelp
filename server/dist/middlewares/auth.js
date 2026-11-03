@@ -17,7 +17,7 @@ async function authMiddleware(req, res, next) {
         const token = authHeader.split(' ')[1];
         const decoded = jsonwebtoken_1.default.verify(token, env_js_1.env.JWT_SECRET);
         const sql = `
-      SELECT u.id, u.nome, u.re, u.login, u.email, u.setor_id, u.pode_atender, u.ativo,
+      SELECT u.id, u.nome, u.re, u.login, u.email, u.setor_id, u.pode_atender, u.ativo, u.trocar_senha,
              p.codigo as perfil_codigo, p.nome as perfil_nome, p.permissoes,
              s.nome as setor_nome, s.sigla as setor_sigla
       FROM usuarios u
@@ -43,6 +43,7 @@ async function authMiddleware(req, res, next) {
             setor_nome: row.setor_nome,
             setor_sigla: row.setor_sigla,
             pode_atender: Boolean(row.pode_atender),
+            trocar_senha: Boolean(row.trocar_senha),
         };
         next();
     }

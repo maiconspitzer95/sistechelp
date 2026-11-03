@@ -748,7 +748,7 @@ export const TechnicianQueuePage: React.FC = () => {
               <option value="">Todos</option>
               {sectors.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.sigla} - {s.nome}
+                  {s.nome}
                 </option>
               ))}
             </select>

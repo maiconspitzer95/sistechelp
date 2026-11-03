@@ -340,7 +340,7 @@ export const NewTicketPage: React.FC = () => {
                 <option value="">Selecione o setor...</option>
                 {sectors.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.nome} ({s.sigla})
+                    {s.nome}
                   </option>
                 ))}
               </select>

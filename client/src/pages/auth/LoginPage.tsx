@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, User, AlertCircle, ArrowRight, Shield } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 import { ChipMascot } from '../../components/common/ChipMascot';
 
 export const LoginPage: React.FC = () => {
@@ -18,7 +18,7 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loginOrRe.trim() || !senha) {
-      setError('Por favor, informe seu Usuário/R.E. e Senha');
+      setError('Por favor, informe seu Usuário e Senha');
       return;
     }
 
@@ -32,12 +32,6 @@ export const LoginPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  // Demonstração local rápida
-  const handleQuickFill = (u: string) => {
-    setLoginOrRe(u);
-    setSenha('sistech123');
   };
 
   return (
@@ -77,10 +71,10 @@ export const LoginPage: React.FC = () => {
 
         {/* Formulário de Login */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Campo Usuário ou R.E. */}
+          {/* Campo Usuário */}
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Usuário ou R.E.
+              Usuário
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -90,7 +84,8 @@ export const LoginPage: React.FC = () => {
                 type="text"
                 value={loginOrRe}
                 onChange={(e) => setLoginOrRe(e.target.value)}
-                placeholder="Ex: marina.santos ou 00010"
+                placeholder="Informe seu usuário"
+                autoComplete="username"
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition"
               />
             </div>
@@ -110,6 +105,7 @@ export const LoginPage: React.FC = () => {
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
                 placeholder="Sua senha de acesso"
+                autoComplete="current-password"
                 className="w-full pl-10 pr-11 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition"
               />
               <button
@@ -157,64 +153,6 @@ export const LoginPage: React.FC = () => {
             )}
           </button>
         </form>
-
-        {/* Card de Teste Rápido de Demonstração */}
-        <div className="mt-8 pt-5 border-t border-slate-100">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-            <Shield className="w-3.5 h-3.5 text-blue-600" />
-            <span>Contas de Demonstração (Clique para preencher):</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 text-xs">
-            <button
-              type="button"
-              onClick={() => handleQuickFill('marina.santos')}
-              className="p-1.5 text-left border border-slate-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition text-[11px]"
-            >
-              <div className="font-semibold text-slate-800">Marina Santos</div>
-              <div className="text-slate-500 text-[10px]">Colaboradora</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickFill('maiconspitzer')}
-              className="p-1.5 text-left border border-slate-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition text-[11px]"
-            >
-              <div className="font-semibold text-slate-800">Maicon Spitzer</div>
-              <div className="text-slate-500 text-[10px]">Técnico de Suporte</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickFill('gabriel')}
-              className="p-1.5 text-left border border-slate-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition text-[11px]"
-            >
-              <div className="font-semibold text-slate-800">Gabriel Lang</div>
-              <div className="text-slate-500 text-[10px]">Gestor de Atendimento</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickFill('master.admin')}
-              className="p-1.5 text-left border border-slate-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition text-[11px]"
-            >
-              <div className="font-semibold text-slate-800">Administrador Master</div>
-              <div className="text-slate-500 text-[10px]">Administrador Master</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickFill('rafael')}
-              className="p-1.5 text-left border border-slate-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition text-[11px]"
-            >
-              <div className="font-semibold text-slate-800">Rafael Pereira</div>
-              <div className="text-slate-500 text-[10px]">Técnico de Suporte</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickFill('cristian')}
-              className="p-1.5 text-left border border-slate-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition text-[11px]"
-            >
-              <div className="font-semibold text-slate-800">Cristian Almeirda</div>
-              <div className="text-slate-500 text-[10px]">Técnico de Suporte</div>
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* Identificação Institucional no Rodapé */}

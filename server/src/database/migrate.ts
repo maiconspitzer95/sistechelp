@@ -51,6 +51,7 @@ export async function runMigrations() {
         setor_id UUID REFERENCES setores(id) ON DELETE SET NULL,
         ativo BOOLEAN DEFAULT true,
         pode_atender BOOLEAN DEFAULT false,
+        trocar_senha BOOLEAN DEFAULT false,
         cargo VARCHAR(100),
         telefone_ramal VARCHAR(50),
         avatar_url VARCHAR(255),

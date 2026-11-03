@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 import { SistechAssistantModal } from '../assistant/SistechAssistantModal';
+import { FirstAccessPasswordModal } from '../auth/FirstAccessPasswordModal';
 
 export const AppLayout: React.FC = () => {
   return (
@@ -15,6 +16,7 @@ export const AppLayout: React.FC = () => {
         </main>
       </div>
       <SistechAssistantModal />
+      <FirstAccessPasswordModal />
     </div>
   );
 };

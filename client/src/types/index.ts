@@ -13,6 +13,7 @@ export interface User {
   setor_sigla: string | null;
   pode_atender: boolean;
   ativo?: boolean;
+  trocar_senha?: boolean;
 }
 
 export interface Sector {
