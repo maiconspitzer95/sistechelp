@@ -46,6 +46,8 @@ export interface Category {
   ordem: number;
   ativo: boolean;
   setor_nome?: string;
+  grupo_atendimento_id?: string;
+  grupo_atendimento_nome?: string;
   formulario?: {
     id: string;
     nome: string;
@@ -82,6 +84,9 @@ export interface Ticket {
   solicitante_cargo?: string;
   tecnico_id?: string | null;
   tecnico_nome?: string | null;
+  grupo_atendimento_id?: string;
+  grupo_atendimento_nome?: string;
+  grupo_atendimento_slug?: string;
   prioridade: TicketPriority;
   status: TicketStatus;
   titulo: string;
@@ -161,4 +166,50 @@ export interface KnowledgeArticle {
   util_nao: number;
   created_at: string;
   categoria_nome?: string;
+}
+
+export interface GroupMember {
+  relacao_id: string;
+  papel: 'atendente' | 'gestor';
+  ativo: boolean;
+  vinculado_em: string;
+  usuario_id: string;
+  nome: string;
+  login: string;
+  re: string;
+  email: string | null;
+  cargo?: string;
+  pode_atender: boolean;
+  perfil_codigo: string;
+  perfil_nome: string;
+  chamados_em_andamento?: number;
+}
+
+export interface Group {
+  id: string;
+  nome: string;
+  slug: string;
+  descricao?: string;
+  ativo: boolean;
+  created_at: string;
+  setor_id?: string;
+  setor_nome?: string;
+  setor_sigla?: string;
+  gestor_id?: string;
+  gestor_nome?: string;
+  gestor_login?: string;
+  total_integrantes?: number;
+  total_chamados?: number;
+  chamados_abertos?: number;
+  categorias?: Category[];
+  integrantes?: GroupMember[];
+  estatisticas?: {
+    total: number;
+    abertos: number;
+    em_triagem: number;
+    em_atendimento: number;
+    aguardando_usuario: number;
+    resolvidos: number;
+    concluidos: number;
+  };
 }

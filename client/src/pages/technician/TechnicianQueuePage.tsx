@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import { getSocket } from '../../services/socket';
-import { Ticket, Category, Sector } from '../../types';
+import { Ticket, Category, Sector, Group } from '../../types';
 import {
   Inbox,
   UserCheck,
@@ -50,6 +50,8 @@ export const TechnicianQueuePage: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [technicians, setTechnicians] = useState<any[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedGroup, setSelectedGroup] = useState<string>('');
 
   // Filtros selecionados
   const [selectedStatusPill, setSelectedStatusPill] = useState('todos');
@@ -74,8 +76,9 @@ export const TechnicianQueuePage: React.FC = () => {
 
   // Carregar dados de estatísticas
   const loadStats = useCallback(async () => {
+    // Recarrega stats por grupo
     try {
-      const data = await api.getQueueStats();
+      const data = await api.getQueueStats(selectedGroup ? `?grupo_id=${selectedGroup}` : '');
       if (data && data.stats) {
         setStats(data.stats);
       }
@@ -247,6 +250,7 @@ export const TechnicianQueuePage: React.FC = () => {
   const handleResetFilters = () => {
     setSelectedStatusPill('todos');
     setSearch('');
+    setSelectedGroup('');
     setSelectedCategory('');
     setSelectedPriority('');
     setSelectedSector('');

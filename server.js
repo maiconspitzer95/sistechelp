@@ -113,6 +113,7 @@ try {
   const notificationsRoutes = require('./server/dist/modules/notifications/notifications.routes.js').default;
   const knowledgeRoutes = require('./server/dist/modules/knowledge/knowledge.routes.js').default;
   const auditRoutes = require('./server/dist/modules/audit/audit.routes.js').default;
+  const groupsRoutes = require('./server/dist/modules/groups/groups.routes.js').default;
 
   app.use('/api/auth', authRoutes);
   app.use('/api/users', usersRoutes);
@@ -124,6 +125,7 @@ try {
   app.use('/api/notifications', notificationsRoutes);
   app.use('/api/knowledge', knowledgeRoutes);
   app.use('/api/audit', auditRoutes);
+  app.use('/api/groups', groupsRoutes);
 } catch (routeErr) {
   console.error('❌ Erro ao carregar rotas da API:', routeErr.message);
 }

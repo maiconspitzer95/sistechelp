@@ -57,7 +57,7 @@ export const api = {
   getCategories: () => apiRequest('/tickets/categories'),
   getCategoryBySlug: (slug: string) => apiRequest(`/tickets/categories/${slug}`),
   getTickets: (queryString = '') => apiRequest(`/tickets${queryString}`),
-  getQueueStats: () => apiRequest('/tickets/queue-stats'),
+  getQueueStats: (queryString = '') => apiRequest(`/tickets/queue-stats${queryString}`),
   getMyAssignedStats: () => apiRequest('/tickets/my-stats'),
   getMyAssignedTickets: (queryString = '') => apiRequest(`/tickets/my-assigned${queryString}`),
   getTicket: (id: string) => apiRequest(`/tickets/${id}`),
@@ -87,13 +87,28 @@ export const api = {
   markNotificationAsRead: (id: string) => apiRequest(`/notifications/${id}/read`, { method: 'POST' }),
 
   // Dashboard & Métricas
-  getDashboardOverview: () => apiRequest('/dashboard/overview'),
+  getDashboardOverview: (queryString = '') => apiRequest(`/dashboard/overview${queryString}`),
 
   // Base de Conhecimento
   getKnowledgeArticles: (queryString = '') => apiRequest(`/knowledge${queryString}`),
   getKnowledgeArticle: (id: string) => apiRequest(`/knowledge/${id}`),
   voteKnowledgeArticle: (id: string, util: boolean) =>
     apiRequest(`/knowledge/${id}/vote`, { method: 'POST', body: JSON.stringify({ util }) }),
+
+
+  // Grupos de Atendimento
+  getGroups: () => apiRequest('/groups'),
+  getGroup: (id: string) => apiRequest(`/groups/${id}`),
+  updateGroup: (id: string, data: any) =>
+    apiRequest(`/groups/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  addGroupMember: (groupId: string, data: { usuario_id: string; papel?: string }) =>
+    apiRequest(`/groups/${groupId}/members`, { method: 'POST', body: JSON.stringify(data) }),
+  updateGroupMember: (groupId: string, userId: string, data: { papel?: string; ativo?: boolean }) =>
+    apiRequest(`/groups/${groupId}/members/${userId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  removeGroupMember: (groupId: string, userId: string) =>
+    apiRequest(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
+  linkGroupCategories: (groupId: string, categoria_ids: string[]) =>
+    apiRequest(`/groups/${groupId}/categories`, { method: 'PUT', body: JSON.stringify({ categoria_ids }) }),
 
   // Auditoria
   getAuditLogs: (queryString = '') => apiRequest(`/audit${queryString}`),

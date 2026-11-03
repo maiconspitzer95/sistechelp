@@ -25,6 +25,7 @@ const dashboard_routes_js_1 = __importDefault(require("./modules/dashboard/dashb
 const notifications_routes_js_1 = __importDefault(require("./modules/notifications/notifications.routes.js"));
 const knowledge_routes_js_1 = __importDefault(require("./modules/knowledge/knowledge.routes.js"));
 const audit_routes_js_1 = __importDefault(require("./modules/audit/audit.routes.js"));
+const groups_routes_js_1 = __importDefault(require("./modules/groups/groups.routes.js"));
 exports.app = (0, express_1.default)();
 exports.server = http_1.default.createServer(exports.app);
 // Inicializar Socket.IO no mesmo servidor HTTP
@@ -77,6 +78,7 @@ exports.app.use('/api/dashboard', dashboard_routes_js_1.default);
 exports.app.use('/api/notifications', notifications_routes_js_1.default);
 exports.app.use('/api/knowledge', knowledge_routes_js_1.default);
 exports.app.use('/api/audit', audit_routes_js_1.default);
+exports.app.use('/api/groups', groups_routes_js_1.default);
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 exports.app.use('/api', (req, res) => {
     res.status(404).json({ error: 'Endpoint não encontrado na API do Sistech Desk' });

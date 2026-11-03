@@ -13,6 +13,8 @@ import {
   UserPlus,
   FileSpreadsheet,
   Code,
+  Megaphone,
+  Wrench,
   ArrowRight,
   Clock,
   ExternalLink,
@@ -81,6 +83,22 @@ export const CollaboratorDashboard: React.FC = () => {
       color: 'from-purple-600 to-pink-700',
       badge: 'Inovação',
     },
+    {
+      title: 'Comunicação e Marketing',
+      slug: 'marketing',
+      desc: 'Solicitações de divulgação, materiais gráficos, campanhas e comunicação institucional.',
+      icon: Megaphone,
+      color: 'from-pink-500 to-rose-600',
+      badge: 'MARKETING',
+    },
+    {
+      title: 'Manutenção',
+      slug: 'manutencao',
+      desc: 'Solicitações de reparos, instalações e manutenção predial.',
+      icon: Wrench,
+      color: 'from-amber-500 to-orange-600',
+      badge: 'MANUTENÇÃO',
+    },
   ];
 
   const getStatusBadge = (status: string) => {
@@ -111,14 +129,14 @@ export const CollaboratorDashboard: React.FC = () => {
         <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-3 text-center md:text-left max-w-2xl">
             <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-cyan-300 text-xs font-semibold border border-white/10">
-              <span>Santa Casa de Pelotas • Atendimento de TI</span>
+              <span>Santa Casa de Pelotas • Central de Chamados</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Olá, <span className="text-cyan-300">{user?.nome?.split(' ')[0]}</span>! Precisa de suporte hoje?
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Abra chamados para suporte a sistemas, impressoras, computadores ou solicite novos logins com facilidade.
-              Nossa equipe técnica e o assistente Chip estão à sua disposição!
+              Abra chamados para suporte a TI, Comunicação e Marketing, Manutenção e solicitações gerais com facilidade.
+              Nossas equipes e o assistente Chip estão à sua disposição!
             </p>
 
             {/* 3 Botões Principais */}
@@ -179,7 +197,7 @@ export const CollaboratorDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-7 gap-4">
           {quickCards.map((card) => {
             const IconComponent = card.icon;
             return (

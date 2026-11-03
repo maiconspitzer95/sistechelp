@@ -18,6 +18,7 @@ import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import knowledgeRoutes from './modules/knowledge/knowledge.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
+import groupsRoutes from './modules/groups/groups.routes.js';
 
 export const app = express();
 export const server = http.createServer(app);
@@ -75,6 +76,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/knowledge', knowledgeRoutes);
 app.use('/api/audit', auditRoutes);
+app.use('/api/groups', groupsRoutes);
 
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 app.use('/api', (req, res) => {

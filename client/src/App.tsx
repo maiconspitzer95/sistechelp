@@ -15,6 +15,7 @@ import { DashboardMetricsPage } from './pages/dashboard/DashboardMetricsPage';
 import { UsersManagementPage } from './pages/admin/UsersManagementPage';
 import { SectorsManagementPage } from './pages/admin/SectorsManagementPage';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
+import { GroupsManagementPage } from './pages/admin/GroupsManagementPage';
 import { KnowledgeBasePage } from './pages/knowledge/KnowledgeBasePage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -78,6 +79,7 @@ export function App() {
             {/* Administração */}
             <Route path="admin/users" element={<UsersManagementPage />} />
             <Route path="admin/sectors" element={<SectorsManagementPage />} />
+            <Route path="admin/groups" element={<GroupsManagementPage />} />
             <Route path="admin/audit" element={<AuditLogsPage />} />
           </Route>
 

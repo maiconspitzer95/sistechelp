@@ -66,7 +66,9 @@ async function runMigrations() {
       CREATE TABLE IF NOT EXISTS equipes_atendimento (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         nome VARCHAR(150) NOT NULL,
+        slug VARCHAR(50) UNIQUE,
         setor_id UUID REFERENCES setores(id) ON DELETE CASCADE,
+        gestor_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
         descricao TEXT,
         ativo BOOLEAN DEFAULT true,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -78,6 +80,8 @@ async function runMigrations() {
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         usuario_id UUID NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
         equipe_id UUID NOT NULL REFERENCES equipes_atendimento(id) ON DELETE CASCADE,
+        papel VARCHAR(30) DEFAULT 'atendente',
+        ativo BOOLEAN DEFAULT true,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(usuario_id, equipe_id)
       );
@@ -91,6 +95,7 @@ async function runMigrations() {
         descricao TEXT,
         icone VARCHAR(50) DEFAULT 'HelpCircle',
         setor_responsavel_id UUID REFERENCES setores(id) ON DELETE SET NULL,
+        grupo_atendimento_id UUID REFERENCES equipes_atendimento(id) ON DELETE RESTRICT,
         sla_horas INTEGER DEFAULT 24,
         ativo BOOLEAN DEFAULT true,
         ordem INTEGER DEFAULT 0,
@@ -146,6 +151,7 @@ async function runMigrations() {
         data_resolucao TIMESTAMP WITH TIME ZONE,
         data_conclusao TIMESTAMP WITH TIME ZONE,
         prazo_limite TIMESTAMP WITH TIME ZONE,
+        grupo_atendimento_id UUID REFERENCES equipes_atendimento(id) ON DELETE RESTRICT,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
@@ -154,6 +160,7 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_chamados_solicitante ON chamados(solicitante_id);
       CREATE INDEX IF NOT EXISTS idx_chamados_tecnico ON chamados(tecnico_id);
       CREATE INDEX IF NOT EXISTS idx_chamados_setor_atend ON chamados(setor_atendimento_id);
+      CREATE INDEX IF NOT EXISTS idx_chamados_grupo ON chamados(grupo_atendimento_id);
     `);
         // 10. Respostas de Formulário
         await client.query(`

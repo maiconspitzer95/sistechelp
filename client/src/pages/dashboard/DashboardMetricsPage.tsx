@@ -15,15 +15,16 @@ import {
 export const DashboardMetricsPage: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedGroup, setSelectedGroup] = useState<string>('');
 
   useEffect(() => {
     loadDashboard();
-  }, []);
+  }, [selectedGroup]);
 
   const loadDashboard = async () => {
     try {
       setLoading(true);
-      const res = await api.getDashboardOverview();
+      const res = await api.getDashboardOverview(selectedGroup ? `?grupo_id=${selectedGroup}` : '');
       setData(res);
     } catch (err) {
       console.error('Erro ao carregar métricas:', err);

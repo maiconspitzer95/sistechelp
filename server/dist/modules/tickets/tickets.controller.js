@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.updateStatus = void 0;
 exports.getQueueStats = getQueueStats;
 exports.getMyAssignedStats = getMyAssignedStats;
 exports.getMyAssignedTickets = getMyAssignedTickets;
@@ -7,16 +8,43 @@ exports.listTickets = listTickets;
 exports.getTicket = getTicket;
 exports.createTicket = createTicket;
 exports.assignTicket = assignTicket;
-exports.updateStatus = updateStatus;
+exports.updateTicketStatus = updateTicketStatus;
 exports.resolveTicket = resolveTicket;
 exports.completeTicket = completeTicket;
 const database_js_1 = require("../../config/database.js");
 const protocol_js_1 = require("../../utils/protocol.js");
 const audit_js_1 = require("../../utils/audit.js");
 const socket_js_1 = require("../../config/socket.js");
-// 1. Estatísticas da Fila Geral de Chamados da TI
+const groups_controller_js_1 = require("../groups/groups.controller.js");
+// 1. Estatísticas da Fila Geral de Chamados por Grupo
 async function getQueueStats(req, res) {
     try {
+        const user = req.user;
+        const { grupo_id } = req.query;
+        const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+        let groupFilter = '';
+        const params = [];
+        if (grupo_id) {
+            if (!perms.isMaster && !perms.groupIds.includes(String(grupo_id))) {
+                return res.status(403).json({ error: 'Acesso negado para este grupo de atendimento' });
+            }
+            params.push(grupo_id);
+            groupFilter = ` AND c.grupo_atendimento_id = $${params.length}`;
+        }
+        else if (!perms.isMaster) {
+            if (perms.groupIds.length === 0) {
+                const emptyStats = {
+                    aguardando_atendimento: 0,
+                    em_atendimento: 0,
+                    aguardando_usuario: 0,
+                    alta_prioridade: 0,
+                    resolvidos_hoje: 0,
+                };
+                return res.json({ ...emptyStats, stats: emptyStats });
+            }
+            params.push(perms.groupIds);
+            groupFilter = ` AND c.grupo_atendimento_id = ANY($${params.length}::uuid[])`;
+        }
         const statsSql = `
       SELECT
         COUNT(*) FILTER (WHERE c.tecnico_id IS NULL AND c.status IN ('aberto', 'em_triagem')) AS aguardando_atendimento,
@@ -25,8 +53,9 @@ async function getQueueStats(req, res) {
         COUNT(*) FILTER (WHERE c.prioridade IN ('alta', 'urgente') AND c.status NOT IN ('resolvido', 'concluido', 'cancelado')) AS alta_prioridade,
         COUNT(*) FILTER (WHERE c.status IN ('resolvido', 'concluido') AND DATE(COALESCE(c.data_resolucao, c.updated_at)) = CURRENT_DATE) AS resolvidos_hoje
       FROM chamados c
+      WHERE 1=1 ${groupFilter}
     `;
-        const resStats = await (0, database_js_1.query)(statsSql);
+        const resStats = await (0, database_js_1.query)(statsSql, params);
         const r = resStats.rows[0] || {};
         const statsObj = {
             aguardando_atendimento: parseInt(r.aguardando_atendimento || '0', 10),
@@ -89,6 +118,7 @@ async function getMyAssignedTickets(req, res) {
       JOIN usuarios sol ON sol.id = c.solicitante_id
       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
+      LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
       WHERE 1=1
     `;
         if (!isHistorico) {
@@ -161,6 +191,7 @@ async function getMyAssignedTickets(req, res) {
         const selectSql = `
       SELECT c.id, c.protocolo, c.prioridade, c.status, c.titulo, c.descricao, c.vnc_ou_ip,
              c.created_at, c.updated_at, c.prazo_limite, c.data_resolucao, c.data_conclusao,
+             c.grupo_atendimento_id, ea.nome as grupo_atendimento_nome, ea.slug as grupo_atendimento_slug,
              cat.id as categoria_id, cat.nome as categoria_nome, cat.slug as categoria_slug, cat.icone as categoria_icone,
              sol.id as solicitante_id, sol.nome as solicitante_nome, sol.re as solicitante_re,
              setor_sol.id as setor_solicitante_id, setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
@@ -193,10 +224,10 @@ async function getMyAssignedTickets(req, res) {
         return res.status(500).json({ error: 'Erro ao listar atendimentos' });
     }
 }
-// 4. Função Principal para listar chamados (Fila de Atendimento)
+// 4. Função Principal para listar chamados (Fila de Atendimento Multissetorial)
 async function listTickets(req, res) {
     try {
-        const { status, categoria_id, prioridade, tecnico_id, setor_id, search, apenas_meus, periodo, sort = 'recentes', page = '1', limit = '15', } = req.query;
+        const { status, categoria_id, prioridade, tecnico_id, setor_id, grupo_id, search, apenas_meus, periodo, sort = 'recentes', page = '1', limit = '15', } = req.query;
         const user = req.user;
         const pageNum = Math.max(1, parseInt(String(page)) || 1);
         const limitNum = Math.max(1, Math.min(100, parseInt(String(limit)) || 15));
@@ -208,12 +239,36 @@ async function listTickets(req, res) {
       JOIN usuarios sol ON sol.id = c.solicitante_id
       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
+      LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
       WHERE 1=1
     `;
-        // Regra de perfil: Colaborador só vê seus próprios chamados
+        // Regra de perfil: Colaborador vê apenas seus próprios chamados
         if (user.perfil_codigo === 'colaborador' || apenas_meus === 'true') {
             filterParams.push(user.id);
             baseSql += ` AND c.solicitante_id = $${filterParams.length}`;
+        }
+        else {
+            // Usuário da equipe técnica de atendimento: filtrar por grupos autorizados
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            if (grupo_id) {
+                if (!perms.isMaster && !perms.groupIds.includes(String(grupo_id))) {
+                    return res.status(403).json({ error: 'Acesso negado para este grupo de atendimento' });
+                }
+                filterParams.push(grupo_id);
+                baseSql += ` AND c.grupo_atendimento_id = $${filterParams.length}`;
+            }
+            else if (!perms.isMaster) {
+                if (perms.groupIds.length === 0) {
+                    return res.json({
+                        tickets: [],
+                        total: 0,
+                        page: pageNum,
+                        totalPages: 1,
+                    });
+                }
+                filterParams.push(perms.groupIds);
+                baseSql += ` AND c.grupo_atendimento_id = ANY($${filterParams.length}::uuid[])`;
+            }
         }
         if (status && status !== 'todos') {
             if (status === 'nao_atribuidos') {
@@ -294,6 +349,7 @@ async function listTickets(req, res) {
         const selectSql = `
       SELECT c.id, c.protocolo, c.prioridade, c.status, c.titulo, c.descricao, c.vnc_ou_ip,
              c.created_at, c.updated_at, c.prazo_limite, c.data_resolucao, c.data_conclusao,
+             c.grupo_atendimento_id, ea.nome as grupo_atendimento_nome, ea.slug as grupo_atendimento_slug,
              cat.id as categoria_id, cat.nome as categoria_nome, cat.slug as categoria_slug, cat.icone as categoria_icone,
              sol.id as solicitante_id, sol.nome as solicitante_nome, sol.re as solicitante_re,
              setor_sol.id as setor_solicitante_id, setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
@@ -319,7 +375,7 @@ async function listTickets(req, res) {
         return res.status(500).json({ error: 'Erro ao listar chamados' });
     }
 }
-// Buscar chamado específico por ID ou Protocolo
+// 5. Buscar chamado específico por ID ou Protocolo (Com Bloqueio Seguro de Grupo)
 async function getTicket(req, res) {
     try {
         const { id } = req.params;
@@ -327,6 +383,7 @@ async function getTicket(req, res) {
         const sql = `
       SELECT c.*,
              cat.nome as categoria_nome, cat.slug as categoria_slug, cat.icone as categoria_icone, cat.sla_horas,
+             ea.id as grupo_atendimento_id, ea.nome as grupo_atendimento_nome, ea.slug as grupo_atendimento_slug,
              sol.nome as solicitante_nome, sol.re as solicitante_re, sol.email as solicitante_email, sol.cargo as solicitante_cargo,
              setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
              tec.nome as tecnico_nome, tec.email as tecnico_email, tec.cargo as tecnico_cargo,
@@ -336,6 +393,7 @@ async function getTicket(req, res) {
       JOIN usuarios sol ON sol.id = c.solicitante_id
       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
+      LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
       LEFT JOIN respostas_formulario rf ON rf.chamado_id = c.id
       WHERE c.id::text = $1 OR c.protocolo = $1
     `;
@@ -344,9 +402,18 @@ async function getTicket(req, res) {
             return res.status(404).json({ error: 'Chamado não encontrado' });
         }
         const ticket = result.rows[0];
-        // Se for colaborador, validar que é o próprio solicitante
+        // Regra 1: Se for colaborador, só pode visualizar o seu próprio chamado
         if (user.perfil_codigo === 'colaborador' && ticket.solicitante_id !== user.id) {
             return res.status(403).json({ error: 'Você não possui permissão para visualizar este chamado' });
+        }
+        // Regra 2: Se for técnico/atendente e não for o próprio solicitante nem Master, deve pertencer ao grupo responsável ou ser o técnico atribuído
+        if (user.perfil_codigo !== 'colaborador' && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            const isAssigned = ticket.tecnico_id === user.id;
+            const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
+            if (!isAssigned && !inGroup) {
+                return res.status(403).json({ error: 'Acesso negado: este chamado pertence a outro grupo de atendimento' });
+            }
         }
         // Buscar histórico de eventos
         const histRes = await (0, database_js_1.query)(`SELECT h.*, u.nome as usuario_nome
@@ -365,7 +432,7 @@ async function getTicket(req, res) {
         return res.status(500).json({ error: 'Erro ao buscar detalhes do chamado' });
     }
 }
-// Criar novo chamado
+// 6. Criar novo chamado com Encaminhamento Automático por Grupo no Backend
 async function createTicket(req, res) {
     try {
         const user = req.user;
@@ -373,8 +440,13 @@ async function createTicket(req, res) {
         if (!categoria_id) {
             return res.status(400).json({ error: 'Categoria é obrigatória' });
         }
-        // Buscar SLA e setor da categoria
-        const catRes = await (0, database_js_1.query)('SELECT id, slug, sla_horas, setor_responsavel_id FROM categorias WHERE id = $1', [categoria_id]);
+        // Buscar SLA, setor e GRUPO RESPONSÁVEL configurado no PostgreSQL para esta categoria
+        const catRes = await (0, database_js_1.query)(`
+      SELECT c.id, c.slug, c.sla_horas, c.setor_responsavel_id, c.grupo_atendimento_id, ea.nome as grupo_nome
+      FROM categorias c
+      LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
+      WHERE c.id = $1
+    `, [categoria_id]);
         if (catRes.rows.length === 0) {
             return res.status(400).json({ error: 'Categoria inválida' });
         }
@@ -382,6 +454,8 @@ async function createTicket(req, res) {
         const isLoginRequest = cat.slug === 'solicitar-login' || (Array.isArray(colaboradores_acesso) && colaboradores_acesso.length > 0);
         const isRelatorioRequest = cat.slug === 'relatorio';
         const isNovoSoftwareRequest = cat.slug === 'novo-programa';
+        const isMarketingRequest = cat.slug === 'marketing';
+        const isManutencaoRequest = cat.slug === 'manutencao';
         let finalTitulo = titulo ? titulo.trim() : '';
         let finalDescricao = descricao ? descricao.trim() : '';
         if (isLoginRequest) {
@@ -396,16 +470,12 @@ async function createTicket(req, res) {
                     });
                 }
             }
-            // Geração automática do título conforme especificação:
-            // 1 colaborador: "Solicitação de Login — João Silva"
-            // Vários: "Solicitação de Login — 3 colaboradores"
             if (colaboradores_acesso.length === 1) {
                 finalTitulo = `Solicitação de Login — ${colaboradores_acesso[0].nome.trim()}`;
             }
             else {
                 finalTitulo = `Solicitação de Login — ${colaboradores_acesso.length} colaboradores`;
             }
-            // Geração automática da descrição/resumo contendo os colaboradores para a equipe de TI
             const descLinhas = [
                 'Solicitação de liberação de login e acessos aos sistemas:',
                 ...colaboradores_acesso.map((c, idx) => {
@@ -430,9 +500,7 @@ async function createTicket(req, res) {
             if (!necessidades) {
                 return res.status(400).json({ error: 'Por favor, descreva o que é necessário para o relatório' });
             }
-            // Título preenchido automaticamente com o valor de "Título do Relatório"
             finalTitulo = tituloRel;
-            // Descrição interna gerada a partir das especificações
             finalDescricao = [
                 'ESPECIFICAÇÕES DO RELATÓRIO',
                 `• Título do Relatório: ${tituloRel}`,
@@ -459,11 +527,9 @@ async function createTicket(req, res) {
             if (!benefEsperados) {
                 return res.status(400).json({ error: 'Por favor, descreva os benefícios esperados para a Santa Casa' });
             }
-            // Título gerado no backend com tamanho limitado e tratamento adequado
             const cleanProposta = descSoftware.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
             const resumo = cleanProposta.length > 60 ? cleanProposta.substring(0, 57).trim() + '...' : cleanProposta;
             finalTitulo = `Solicitação de Novo Software — ${resumo || 'Nova Proposta'}`;
-            // Descrição interna composta pelos três campos
             finalDescricao = [
                 'PROPOSTA DE NOVO SOFTWARE',
                 '',
@@ -477,6 +543,16 @@ async function createTicket(req, res) {
                 benefEsperados,
             ].join('\n');
         }
+        else if (isMarketingRequest) {
+            if (!finalTitulo || !finalDescricao) {
+                return res.status(400).json({ error: 'Título e descrição da solicitação são obrigatórios para Comunicação e Marketing' });
+            }
+        }
+        else if (isManutencaoRequest) {
+            if (!finalTitulo || !finalDescricao) {
+                return res.status(400).json({ error: 'Título e descrição detalhada do problema/localização são obrigatórios para Manutenção' });
+            }
+        }
         else {
             if (!finalTitulo || !finalDescricao) {
                 return res.status(400).json({ error: 'Por favor, informe o título e a descrição do problema' });
@@ -484,19 +560,22 @@ async function createTicket(req, res) {
         }
         const protocolo = await (0, protocol_js_1.generateProtocol)();
         const setorSolicitante = setor_solicitante_id || user.setor_id;
+        if (!setorSolicitante) {
+            return res.status(400).json({ error: 'Por favor, selecione o setor solicitante' });
+        }
         const prioridadeFinal = prioridade || 'media';
         // Calcular prazo limite baseado no SLA
         const prazoLimite = new Date();
         prazoLimite.setHours(prazoLimite.getHours() + (cat.sla_horas || 24));
-        // VNC não se aplica a Solicitar Login, Relatório ou Novo Software
-        const vncFinal = (isLoginRequest || isRelatorioRequest || isNovoSoftwareRequest)
-            ? null
-            : (vnc_ou_ip ? vnc_ou_ip.trim() : null);
-        // Inserir chamado
+        // VNC e patrimônio não se aplicam a Login, Relatório, Novo Software, Marketing ou Manutenção
+        const isNoVnc = isLoginRequest || isRelatorioRequest || isNovoSoftwareRequest || isMarketingRequest || isManutencaoRequest;
+        const vncFinal = isNoVnc ? null : (vnc_ou_ip ? vnc_ou_ip.trim() : null);
+        // Inserir chamado com grupo_atendimento_id associado categoricamente pelo backend
         const insertRes = await (0, database_js_1.query)(`INSERT INTO chamados (
         protocolo, categoria_id, setor_solicitante_id, setor_atendimento_id,
-        solicitante_id, prioridade, status, titulo, descricao, vnc_ou_ip, prazo_limite
-      ) VALUES ($1, $2, $3, $4, $5, $6, 'aberto', $7, $8, $9, $10)
+        solicitante_id, prioridade, status, titulo, descricao, vnc_ou_ip, prazo_limite,
+        grupo_atendimento_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, 'aberto', $7, $8, $9, $10, $11)
       RETURNING *`, [
             protocolo,
             categoria_id,
@@ -508,9 +587,10 @@ async function createTicket(req, res) {
             finalDescricao,
             vncFinal,
             prazoLimite,
+            cat.grupo_atendimento_id,
         ]);
         const ticket = insertRes.rows[0];
-        // Inserir respostas dinâmicas
+        // Inserir respostas dinâmicas caso fornecidas
         if (respostas || colaboradores_acesso) {
             await (0, database_js_1.query)(`INSERT INTO respostas_formulario (chamado_id, dados, colaboradores_acesso)
          VALUES ($1, $2, $3)`, [
@@ -525,12 +605,29 @@ async function createTicket(req, res) {
         // Mensagem inicial no chat
         await (0, database_js_1.query)(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
        VALUES ($1, $2, $3, 'texto', false, true)`, [ticket.id, user.id, finalDescricao]);
-        // Notificação interna para a equipe
-        await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-       SELECT u.id, $1::uuid, 'Novo chamado aberto', 'Chamado ' || $2 || ' foi aberto por ' || $3, 'chamado_criado', '/technician/tickets/' || $1::text
-       FROM usuarios u
-       WHERE u.pode_atender = true AND u.ativo = true AND u.id != $4`, [ticket.id, ticket.protocolo, user.nome, user.id]);
-        await (0, audit_js_1.logAudit)(req, user.id, 'abertura_chamado', 'chamados', ticket.id, null, { protocolo: ticket.protocolo });
+        // Notificação interna restrita aos atendentes autorizados do grupo responsável
+        if (cat.grupo_atendimento_id) {
+            await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+         SELECT ue.usuario_id, $1::uuid, 'Novo chamado aberto', 'Chamado ' || $2 || ' foi aberto por ' || $3, 'chamado_criado', '/technician/tickets/' || $1::text
+         FROM usuarios_equipes ue
+         JOIN usuarios u ON u.id = ue.usuario_id
+         WHERE ue.equipe_id = $4 AND ue.ativo = true AND u.ativo = true AND u.id != $5`, [ticket.id, ticket.protocolo, user.nome, cat.grupo_atendimento_id, user.id]);
+        }
+        await (0, audit_js_1.logAudit)(req, user.id, 'abertura_chamado', 'chamados', ticket.id, null, {
+            protocolo: ticket.protocolo,
+            grupo_id: cat.grupo_atendimento_id,
+            categoria: cat.slug,
+        });
+        // Transmissão via Socket.IO para atualizar as filas dos atendentes
+        const io = (0, socket_js_1.getSocketIO)();
+        if (io) {
+            io.emit('queue_updated', {
+                action: 'novo_chamado',
+                ticketId: ticket.id,
+                grupo_id: cat.grupo_atendimento_id,
+                categoria_slug: cat.slug,
+            });
+        }
         return res.status(201).json({ ticket });
     }
     catch (error) {
@@ -538,13 +635,12 @@ async function createTicket(req, res) {
         return res.status(500).json({ error: 'Erro ao abrir chamado' });
     }
 }
-// Assumir ou Transferir chamado com concorrência atômica e auditoria
+// 7. Assumir ou Transferir chamado com concorrência atômica e validação de grupo
 async function assignTicket(req, res) {
     try {
         const { id } = req.params;
         const { tecnico_id, motivo } = req.body;
         const user = req.user;
-        // Apenas quem pode atender ou gestor/master pode assumir/atribuir
         if (!user.pode_atender && !['master', 'gestor', 'tecnico'].includes(user.perfil_codigo)) {
             return res.status(403).json({ error: 'Você não tem permissão para assumir ou transferir chamados' });
         }
@@ -553,43 +649,43 @@ async function assignTicket(req, res) {
             return res.status(404).json({ error: 'Chamado não encontrado' });
         }
         const ticket = ticketRes.rows[0];
+        // Validação de Permissão de Grupo: Atendentes só podem assumir chamados do seu grupo
+        if (user.perfil_codigo !== 'master') {
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            if (!ticket.grupo_atendimento_id || !perms.groupIds.includes(ticket.grupo_atendimento_id)) {
+                return res.status(403).json({ error: 'Você não tem permissão para atuar em chamados deste grupo' });
+            }
+        }
         const isTransfer = Boolean(tecnico_id && tecnico_id !== user.id);
         if (!isTransfer) {
-            // =========================================================================
-            // AÇÃO: ASSUMIR CHAMADO
-            // =========================================================================
-            // Se já possui técnico atribuído e não é o próprio usuário, bloquear com 409
+            // ASSUMIR CHAMADO
             if (ticket.tecnico_id && ticket.tecnico_id !== user.id) {
-                return res.status(409).json({ error: 'Este chamado já foi assumido por outro técnico.' });
+                return res.status(409).json({ error: 'Este chamado já foi assumido por outro atendente.' });
             }
-            // Operação atômica condicional no PostgreSQL para garantir exclusão mútua em concorrência simultânea
             const novoStatus = ['aberto', 'em_triagem'].includes(ticket.status) ? 'em_atendimento' : ticket.status;
             const updateRes = await (0, database_js_1.query)(`UPDATE chamados
          SET tecnico_id = $1, status = $2, updated_at = NOW()
          WHERE id = $3 AND (tecnico_id IS NULL OR tecnico_id = $1)
          RETURNING *`, [user.id, novoStatus, id]);
             if (updateRes.rows.length === 0) {
-                return res.status(409).json({ error: 'Este chamado já foi assumido por outro técnico.' });
+                return res.status(409).json({ error: 'Este chamado já foi assumido por outro atendente.' });
             }
             const tecNome = user.nome;
-            // Registrar histórico e atribuição
             await (0, database_js_1.query)(`INSERT INTO atribuicoes_chamados (chamado_id, tecnico_anterior_id, tecnico_novo_id, atribuido_por_id, motivo)
          VALUES ($1, $2, $3, $4, $5)`, [id, ticket.tecnico_id, user.id, user.id, motivo || 'Chamado assumido na fila de atendimento']);
             await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-         VALUES ($1, $2, 'atribuicao', $3, $4, $5)`, [id, user.id, `Chamado assumido pelo técnico ${tecNome}`, ticket.status, novoStatus]);
-            // Mensagem de sistema no chat
+         VALUES ($1, $2, 'atribuicao', $3, $4, $5)`, [id, user.id, `Chamado assumido pelo atendente ${tecNome}`, ticket.status, novoStatus]);
             await (0, database_js_1.query)(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
          VALUES ($1, $2, $3, 'sistema', false, true)`, [id, user.id, `Atendimento assumido por ${tecNome}.`]);
-            // Notificar solicitante
             await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-         VALUES ($1, $2::uuid, 'Técnico atribuído ao seu chamado', 'O técnico ' || $3 || ' assumiu o atendimento do seu chamado ' || $4, 'tecnico_atribuido', '/collaborator/tickets/' || $2::text)`, [ticket.solicitante_id, id, tecNome, ticket.protocolo]);
+         VALUES ($1, $2::uuid, 'Atendente atribuído ao seu chamado', 'O atendente ' || $3 || ' assumiu o atendimento do seu chamado ' || $4, 'tecnico_atribuido', '/collaborator/tickets/' || $2::text)`, [ticket.solicitante_id, id, tecNome, ticket.protocolo]);
             await (0, audit_js_1.logAudit)(req, user.id, 'assumir_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: user.id });
-            // Transmissão via Socket.IO
             const io = (0, socket_js_1.getSocketIO)();
             if (io) {
                 io.emit('queue_updated', {
                     action: 'assumir',
                     ticketId: id,
+                    grupo_id: ticket.grupo_atendimento_id,
                     tecnico_id: user.id,
                     tecnico_nome: tecNome,
                     status: novoStatus,
@@ -604,73 +700,58 @@ async function assignTicket(req, res) {
             return res.json({
                 message: 'Chamado assumido com sucesso',
                 ticket: updateRes.rows[0],
-                tecnico_id: user.id,
-                status: novoStatus,
             });
         }
         else {
-            // =========================================================================
-            // AÇÃO: TRANSFERIR CHAMADO
-            // =========================================================================
-            const isCurrentTech = ticket.tecnico_id === user.id;
-            const isManager = ['master', 'gestor'].includes(user.perfil_codigo);
-            if (!isCurrentTech && !isManager) {
-                return res.status(403).json({ error: 'Você não tem permissão para transferir este chamado' });
+            // TRANSFERIR CHAMADO
+            const targetRes = await (0, database_js_1.query)('SELECT id, nome FROM usuarios WHERE id = $1 AND ativo = true', [tecnico_id]);
+            if (targetRes.rows.length === 0) {
+                return res.status(404).json({ error: 'Atendente de destino não encontrado' });
             }
-            const tecRes = await (0, database_js_1.query)('SELECT nome FROM usuarios WHERE id = $1', [tecnico_id]);
-            if (tecRes.rows.length === 0) {
-                return res.status(400).json({ error: 'Técnico de destino não encontrado' });
-            }
-            const tecNome = tecRes.rows[0].nome;
+            const targetTec = targetRes.rows[0];
             const updateRes = await (0, database_js_1.query)(`UPDATE chamados
          SET tecnico_id = $1, updated_at = NOW()
          WHERE id = $2
          RETURNING *`, [tecnico_id, id]);
             await (0, database_js_1.query)(`INSERT INTO atribuicoes_chamados (chamado_id, tecnico_anterior_id, tecnico_novo_id, atribuido_por_id, motivo)
-         VALUES ($1, $2, $3, $4, $5)`, [id, ticket.tecnico_id, tecnico_id, user.id, motivo || 'Transferência de atendimento']);
-            const descr = `Chamado transferido para o técnico ${tecNome}. Motivo: ${motivo || 'Sem observações'}`;
+         VALUES ($1, $2, $3, $4, $5)`, [id, ticket.tecnico_id, tecnico_id, user.id, motivo ? motivo.trim() : 'Transferência entre atendentes']);
             await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-         VALUES ($1, $2, 'transferencia', $3, $4, $4)`, [id, user.id, descr, ticket.status]);
-            // Mensagem de sistema no chat
+         VALUES ($1, $2, 'transferencia', $3, $4, $4)`, [id, user.id, `Chamado transferido para ${targetTec.nome}. Motivo: ${motivo || 'Sem justificativa detalhada'}`, ticket.status]);
             await (0, database_js_1.query)(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
-         VALUES ($1, $2, $3, 'sistema', false, true)`, [id, user.id, `Chamado transferido para ${tecNome}. Motivo: ${motivo || 'Sem observações'}`]);
-            // Notificar o novo técnico responsável
+         VALUES ($1, $2, $3, 'sistema', false, true)`, [id, user.id, `Chamado transferido para ${targetTec.nome}.`]);
             await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-         VALUES ($1, $2::uuid, 'Chamado transferido para você', $3 || ' transferiu o chamado ' || $4 || ' para você', 'chamado_transferido', '/technician/tickets/' || $2::text)`, [tecnico_id, id, user.nome, ticket.protocolo]);
-            await (0, audit_js_1.logAudit)(req, user.id, 'transferencia_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: tecnico_id, motivo });
-            // Transmissão via Socket.IO
+         VALUES ($1, $2::uuid, 'Chamado transferido para você', 'O chamado ' || $3 || ' foi transferido para seu atendimento por ' || $4, 'chamado_transferido', '/technician/tickets/' || $2::text)`, [tecnico_id, id, ticket.protocolo, user.nome]);
+            await (0, audit_js_1.logAudit)(req, user.id, 'transferir_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: tecnico_id, motivo });
             const io = (0, socket_js_1.getSocketIO)();
             if (io) {
                 io.emit('queue_updated', {
                     action: 'transferir',
                     ticketId: id,
-                    tecnico_anterior_id: ticket.tecnico_id,
-                    tecnico_novo_id: tecnico_id,
-                    tecnico_nome: tecNome,
+                    grupo_id: ticket.grupo_atendimento_id,
+                    tecnico_id: targetTec.id,
+                    tecnico_nome: targetTec.nome,
                     status: ticket.status,
                 });
                 io.to(`ticket_${id}`).emit('new_message', {
                     chamado_id: id,
                     tipo: 'sistema',
-                    conteudo: `Chamado transferido para ${tecNome}.`,
+                    conteudo: `Chamado transferido para ${targetTec.nome}.`,
                     created_at: new Date().toISOString(),
                 });
             }
             return res.json({
                 message: 'Chamado transferido com sucesso',
                 ticket: updateRes.rows[0],
-                tecnico_id,
-                status: ticket.status,
             });
         }
     }
     catch (error) {
-        console.error('Erro ao assumir/transferir chamado:', error);
-        return res.status(500).json({ error: 'Erro ao processar atendimento do chamado' });
+        console.error('Erro ao atribuir chamado:', error);
+        return res.status(500).json({ error: 'Erro ao atribuir chamado' });
     }
 }
-// Alterar Status do chamado
-async function updateStatus(req, res) {
+// 8. Atualizar status do chamado
+async function updateTicketStatus(req, res) {
     try {
         const { id } = req.params;
         const { status, motivo } = req.body;
@@ -693,11 +774,35 @@ async function updateStatus(req, res) {
             return res.status(404).json({ error: 'Chamado não encontrado' });
         }
         const ticket = ticketRes.rows[0];
+        // Validação de acesso por grupo
+        if (user.perfil_codigo !== 'master' && ticket.solicitante_id !== user.id) {
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            const isAssigned = ticket.tecnico_id === user.id;
+            const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
+            if (!isAssigned && !inGroup) {
+                return res.status(403).json({ error: 'Acesso negado para modificar chamados de outro grupo' });
+            }
+        }
         await (0, database_js_1.query)(`UPDATE chamados SET status = $1, updated_at = NOW() WHERE id = $2`, [status, id]);
         await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
        VALUES ($1, $2, 'mudanca_status', $3, $4, $5)`, [id, user.id, motivo || `Status alterado para ${status}`, ticket.status, status]);
         await (0, database_js_1.query)(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
        VALUES ($1, $2, $3, 'status_mudanca', false, true)`, [id, user.id, `Status do chamado atualizado para: ${status.replace('_', ' ').toUpperCase()}`]);
+        const io = (0, socket_js_1.getSocketIO)();
+        if (io) {
+            io.emit('queue_updated', {
+                action: 'status_mudanca',
+                ticketId: id,
+                grupo_id: ticket.grupo_atendimento_id,
+                status,
+            });
+            io.to(`ticket_${id}`).emit('new_message', {
+                chamado_id: id,
+                tipo: 'status_mudanca',
+                conteudo: `Status do chamado atualizado para: ${status.replace('_', ' ').toUpperCase()}`,
+                created_at: new Date().toISOString(),
+            });
+        }
         return res.json({ message: 'Status atualizado com sucesso', status });
     }
     catch (error) {
@@ -705,7 +810,7 @@ async function updateStatus(req, res) {
         return res.status(500).json({ error: 'Erro ao atualizar status' });
     }
 }
-// Registrar Resolução do Chamado pelo Técnico
+// 9. Registrar Resolução do Chamado
 async function resolveTicket(req, res) {
     try {
         const { id } = req.params;
@@ -719,16 +824,38 @@ async function resolveTicket(req, res) {
             return res.status(404).json({ error: 'Chamado não encontrado' });
         }
         const ticket = ticketRes.rows[0];
+        if (user.perfil_codigo !== 'master') {
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            const isAssigned = ticket.tecnico_id === user.id;
+            const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
+            if (!isAssigned && !inGroup) {
+                return res.status(403).json({ error: 'Acesso negado para resolver chamados deste grupo' });
+            }
+        }
         await (0, database_js_1.query)(`UPDATE chamados
        SET status = 'resolvido', solucao = $1, data_resolucao = NOW(), updated_at = NOW()
        WHERE id = $2`, [solucao.trim(), id]);
         await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
        VALUES ($1, $2, 'resolucao', $3, $4, 'resolvido')`, [id, user.id, `Chamado marcado como resolvido: ${solucao.trim()}`, ticket.status]);
         await (0, database_js_1.query)(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
-       VALUES ($1, $2, $3, 'sistema', false, true)`, [id, user.id, `Solução registrada pelo técnico: ${solucao.trim()}\n\nPor favor, confirme se o problema foi resolvido.`]);
-        // Notificar solicitante para confirmar resolução
+       VALUES ($1, $2, $3, 'sistema', false, true)`, [id, user.id, `Solução registrada pelo atendente: ${solucao.trim()}\n\nPor favor, confirme se o problema foi resolvido.`]);
         await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
        VALUES ($1, $2::uuid, 'Seu chamado foi resolvido', 'O chamado ' || $3 || ' foi marcado como resolvido. Por favor, confira e confirme a conclusão.', 'chamado_resolvido', '/collaborator/tickets/' || $2::text)`, [ticket.solicitante_id, id, ticket.protocolo]);
+        const io = (0, socket_js_1.getSocketIO)();
+        if (io) {
+            io.emit('queue_updated', {
+                action: 'status_mudanca',
+                ticketId: id,
+                grupo_id: ticket.grupo_atendimento_id,
+                status: 'resolvido',
+            });
+            io.to(`ticket_${id}`).emit('new_message', {
+                chamado_id: id,
+                tipo: 'sistema',
+                conteudo: `Solução registrada pelo atendente: ${solucao.trim()}\n\nPor favor, confirme se o problema foi resolvido.`,
+                created_at: new Date().toISOString(),
+            });
+        }
         return res.json({ message: 'Resolução registrada com sucesso' });
     }
     catch (error) {
@@ -736,7 +863,7 @@ async function resolveTicket(req, res) {
         return res.status(500).json({ error: 'Erro ao registrar resolução' });
     }
 }
-// Confirmar Conclusão pelo Solicitante e Avaliar Atendimento
+// 10. Confirmar Conclusão pelo Solicitante e Avaliar Atendimento
 async function completeTicket(req, res) {
     try {
         const { id } = req.params;
@@ -761,6 +888,21 @@ async function completeTicket(req, res) {
         }
         await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
        VALUES ($1, $2, 'conclusao', 'Chamado confirmado e concluído pelo solicitante', $3, 'concluido')`, [id, user.id, ticket.status]);
+        const io = (0, socket_js_1.getSocketIO)();
+        if (io) {
+            io.emit('queue_updated', {
+                action: 'status_mudanca',
+                ticketId: id,
+                grupo_id: ticket.grupo_atendimento_id,
+                status: 'concluido',
+            });
+            io.to(`ticket_${id}`).emit('new_message', {
+                chamado_id: id,
+                tipo: 'sistema',
+                conteudo: 'Chamado confirmado e concluído com sucesso.',
+                created_at: new Date().toISOString(),
+            });
+        }
         return res.json({ message: 'Chamado concluído com sucesso. Obrigado pela avaliação!' });
     }
     catch (error) {
@@ -768,3 +910,4 @@ async function completeTicket(req, res) {
         return res.status(500).json({ error: 'Erro ao concluir chamado' });
     }
 }
+exports.updateStatus = updateTicketStatus;

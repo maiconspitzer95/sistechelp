@@ -9,6 +9,8 @@ import {
   UserPlus,
   FileSpreadsheet,
   Code,
+  Megaphone,
+  Wrench,
   ArrowLeft,
   AlertCircle,
   Plus,
@@ -67,6 +69,7 @@ export const NewTicketPage: React.FC = () => {
   };
 
   const currentCategory = categories.find((c) => c.slug === selectedCatSlug) || categories[0];
+  const isNoVnc = ['solicitar-login', 'relatorio', 'novo-programa', 'marketing', 'manutencao'].includes(selectedCatSlug);
 
   const handleFieldChange = (field: string, value: any) => {
     setFormAnswers((prev) => ({ ...prev, [field]: value }));
@@ -208,7 +211,7 @@ export const NewTicketPage: React.FC = () => {
       setSubmitting(true);
       setError(null);
 
-      const isNoVnc = ['solicitar-login', 'relatorio', 'novo-programa'].includes(selectedCatSlug);
+      const isNoVnc = ['solicitar-login', 'relatorio', 'novo-programa', 'marketing', 'manutencao'].includes(selectedCatSlug);
 
       const payload = {
         categoria_id: currentCategory.id,
@@ -242,6 +245,10 @@ export const NewTicketPage: React.FC = () => {
         return <FileSpreadsheet className="w-5 h-5" />;
       case 'novo-programa':
         return <Code className="w-5 h-5" />;
+      case 'marketing':
+        return <Megaphone className="w-5 h-5" />;
+      case 'manutencao':
+        return <Wrench className="w-5 h-5" />;
       default:
         return <HelpCircle className="w-5 h-5" />;
     }
@@ -264,13 +271,13 @@ export const NewTicketPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-800">Abrir Novo Chamado</h1>
           <p className="text-xs text-slate-500">
-            Selecione a categoria e preencha os detalhes para a equipe de TI da Santa Casa
+            Selecione a categoria e preencha os detalhes para a equipe de atendimento da Santa Casa
           </p>
         </div>
       </div>
 
       {/* Seleção de Categoria Dinâmica */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         {categories.map((c) => (
           <button
             key={c.slug}
@@ -324,7 +331,7 @@ export const NewTicketPage: React.FC = () => {
         {selectedCatSlug !== 'relatorio' && selectedCatSlug !== 'novo-programa' && (
           <div
             className={`grid grid-cols-1 ${
-              selectedCatSlug === 'solicitar-login' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+              isNoVnc ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
             } gap-4`}
           >
             <div>
@@ -391,7 +398,13 @@ export const NewTicketPage: React.FC = () => {
                 type="text"
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
-                placeholder="Ex: Impressora de etiquetas não responde no Bloco Cirúrgico"
+                placeholder={
+                  selectedCatSlug === 'marketing'
+                    ? 'Ex: Solicitação de arte para campanha de vacinação'
+                    : selectedCatSlug === 'manutencao'
+                    ? 'Ex: Ar-condicionado não está funcionando'
+                    : 'Ex: Impressora de etiquetas não responde no Bloco Cirúrgico'
+                }
                 required
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-blue-600 focus:bg-white"
               />
@@ -405,7 +418,13 @@ export const NewTicketPage: React.FC = () => {
                 rows={3}
                 value={descricao}
                 onChange={(e) => setDescricao(e.target.value)}
-                placeholder="Descreva detalhadamente o que está ocorrendo, horário de início e pessoas afetadas..."
+                placeholder={
+                  selectedCatSlug === 'marketing'
+                    ? 'Descreva o que precisa ser realizado pela equipe de Comunicação e Marketing.'
+                    : selectedCatSlug === 'manutencao'
+                    ? 'Descreva o problema encontrado e, se necessário, informe a localização exata do equipamento ou ambiente.'
+                    : 'Descreva detalhadamente o que está ocorrendo, horário de início e pessoas afetadas...'
+                }
                 required
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-blue-600 focus:bg-white"
               />
