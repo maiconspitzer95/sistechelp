@@ -6,7 +6,7 @@ const database_js_1 = require("../../config/database.js");
 async function listCategories(req, res) {
     try {
         const catSql = `
-      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo,
+      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo, c.grupo_atendimento_id,
              s.id as setor_id, s.nome as setor_nome
       FROM categorias c
       LEFT JOIN setores s ON s.id = c.setor_responsavel_id
@@ -40,7 +40,7 @@ async function listCategories(req, res) {
 async function getCategoryBySlug(req, res) {
     try {
         const { slug } = req.params;
-        const catRes = await (0, database_js_1.query)(`SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ativo,
+        const catRes = await (0, database_js_1.query)(`SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ativo, c.grupo_atendimento_id,
               s.id as setor_id, s.nome as setor_nome
        FROM categorias c
        LEFT JOIN setores s ON s.id = c.setor_responsavel_id

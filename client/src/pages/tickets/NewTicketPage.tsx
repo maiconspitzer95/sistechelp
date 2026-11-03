@@ -50,12 +50,22 @@ export const NewTicketPage: React.FC = () => {
     loadInitialData();
   }, []);
 
+  useEffect(() => {
+    if (user?.setor_id && !setorId) {
+      setSetorId(user.setor_id);
+    }
+  }, [user]);
+
   const loadInitialData = async () => {
     try {
       setLoading(true);
       const [catData, secData] = await Promise.all([api.getCategories(), api.getSectors()]);
       setCategories(catData.categories || []);
       setSectors(secData.sectors || []);
+
+      if (user?.setor_id) {
+        setSetorId((prev) => prev || user.setor_id || '');
+      }
 
       const paramCat = searchParams.get('cat');
       if (paramCat) {
@@ -94,6 +104,12 @@ export const NewTicketPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const finalSetorId = setorId || user?.setor_id;
+    if (!finalSetorId) {
+      setError('Por favor, selecione o setor solicitante.');
+      return;
+    }
 
     let finalTitulo = titulo.trim();
     let finalDescricao = descricao.trim();
@@ -215,7 +231,7 @@ export const NewTicketPage: React.FC = () => {
 
       const payload = {
         categoria_id: currentCategory.id,
-        setor_solicitante_id: setorId || user?.setor_id || null,
+        setor_solicitante_id: finalSetorId,
         titulo: finalTitulo,
         descricao: finalDescricao,
         prioridade: (selectedCatSlug === 'relatorio' || selectedCatSlug === 'novo-programa') ? 'media' : prioridade,
@@ -353,8 +369,8 @@ export const NewTicketPage: React.FC = () => {
               </select>
             </div>
 
-            {/* VNC não aparece em Solicitar Login */}
-            {selectedCatSlug !== 'solicitar-login' && (
+            {/* VNC aparece apenas quando se aplica (Software e Hardware/Rede). Oculto em Login, Marketing e Manutenção */}
+            {!isNoVnc && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                   VNC ou Identificação do PC
@@ -599,150 +615,192 @@ export const NewTicketPage: React.FC = () => {
         )}
 
         {/* ========================================================================= */}
-        {/* CAMPOS ESPECÍFICOS: 4. RELATÓRIO (SIMPLIFICADO — APENAS SEÇÃO PRINCIPAL) */}
+        {/* CAMPOS ESPECÍFICOS: 4. RELATÓRIO (COM SETOR SOLICITANTE ANTES DAS ESPECIFICAÇÕES) */}
         {/* ========================================================================= */}
         {selectedCatSlug === 'relatorio' && (
-          <div className="p-5 sm:p-6 bg-amber-50/50 rounded-3xl border border-amber-200/80 shadow-xs space-y-5">
-            <div className="border-b border-amber-200/60 pb-3">
-              <h3 className="text-xs font-bold text-amber-950 uppercase tracking-wider">
-                ESPECIFICAÇÕES DO RELATÓRIO
-              </h3>
-              <p className="text-[11px] text-amber-800/80 mt-0.5">
-                Preencha os detalhes e necessidades para que a equipe de TI extraia os dados com precisão.
-              </p>
-            </div>
-
-            {/* Primeira linha: Título do Relatório e Sistema / Módulo de Origem dos Dados */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Título do Relatório *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Relatório de Atendimentos por Convênio"
-                  value={formAnswers.titulo_relatorio || ''}
-                  onChange={(e) => handleFieldChange('titulo_relatorio', e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Sistema ou Módulo de Origem dos Dados *
-                </label>
-                <input
-                  type="text"
-                  required
-                  list="sistemas-origem-list"
-                  placeholder="Ex: SISHOS / PEP — Módulo de Internação"
-                  value={formAnswers.sistema_origem || ''}
-                  onChange={(e) => handleFieldChange('sistema_origem', e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:bg-white"
-                />
-                <datalist id="sistemas-origem-list">
-                  <option value="SISHOS / PEP — Módulo de Internação" />
-                  <option value="SISHOS / PEP — Ambulatório e Consultórios" />
-                  <option value="SISHOS / PEP — Faturamento e Convênios" />
-                  <option value="PEP Enfermagem — Censo e Evoluções" />
-                  <option value="Prontuário Eletrônico do Paciente" />
-                  <option value="Laboratório / PACS / Imagens" />
-                  <option value="Farmácia / Estoque Central" />
-                  <option value="Financeiro / Contabilidade" />
-                  <option value="Recursos Humanos / Departamento Pessoal" />
-                </datalist>
-              </div>
-            </div>
-
-            {/* Segunda linha: O que é necessário para o relatório? (largura total) */}
+          <div className="space-y-6">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                O que é necessário para o relatório? *
+                Setor / Unidade Solicitante *
               </label>
-              <textarea
-                rows={4}
+              <select
+                value={setorId}
+                onChange={(e) => setSetorId(e.target.value)}
                 required
-                placeholder="Descreva quais informações devem aparecer no relatório. Ex.: número do atendimento, nome do paciente, data, setor, convênio, profissional responsável, valores, totais..."
-                value={formAnswers.necessidades_relatorio || ''}
-                onChange={(e) => handleFieldChange('necessidades_relatorio', e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-amber-500 focus:bg-white"
-              />
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-blue-600 focus:bg-white"
+              >
+                <option value="">Selecione o setor...</option>
+                {sectors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Terceira linha: Filtros Necessários (largura total) */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Filtros Necessários
-              </label>
-              <textarea
-                rows={3}
-                placeholder="Ex.: Período inicial e final, setor, convênio, médico, tipo de atendimento, situação..."
-                value={formAnswers.filtros_necessarios || ''}
-                onChange={(e) => handleFieldChange('filtros_necessarios', e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-amber-500 focus:bg-white"
-              />
+            <div className="p-5 sm:p-6 bg-amber-50/50 rounded-3xl border border-amber-200/80 shadow-xs space-y-5">
+              <div className="border-b border-amber-200/60 pb-3">
+                <h3 className="text-xs font-bold text-amber-950 uppercase tracking-wider">
+                  ESPECIFICAÇÕES DO RELATÓRIO
+                </h3>
+                <p className="text-[11px] text-amber-800/80 mt-0.5">
+                  Preencha os detalhes e necessidades para que a equipe de TI extraia os dados com precisão.
+                </p>
+              </div>
+
+              {/* Primeira linha: Título do Relatório e Sistema / Módulo de Origem dos Dados */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Título do Relatório *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Relatório de Atendimentos por Convênio"
+                    value={formAnswers.titulo_relatorio || ''}
+                    onChange={(e) => handleFieldChange('titulo_relatorio', e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Sistema ou Módulo de Origem dos Dados *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    list="sistemas-origem-list"
+                    placeholder="Ex: SISHOS / PEP — Módulo de Internação"
+                    value={formAnswers.sistema_origem || ''}
+                    onChange={(e) => handleFieldChange('sistema_origem', e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                  />
+                  <datalist id="sistemas-origem-list">
+                    <option value="SISHOS / PEP — Módulo de Internação" />
+                    <option value="SISHOS / PEP — Ambulatório e Consultórios" />
+                    <option value="SISHOS / PEP — Faturamento e Convênios" />
+                    <option value="PEP Enfermagem — Censo e Evoluções" />
+                    <option value="Prontuário Eletrônico do Paciente" />
+                    <option value="Laboratório / PACS / Imagens" />
+                    <option value="Farmácia / Estoque Central" />
+                    <option value="Financeiro / Contabilidade" />
+                    <option value="Recursos Humanos / Departamento Pessoal" />
+                  </datalist>
+                </div>
+              </div>
+
+              {/* Segunda linha: O que é necessário para o relatório? (largura total) */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  O que é necessário para o relatório? *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Descreva quais informações devem aparecer no relatório. Ex.: número do atendimento, nome do paciente, data, setor, convênio, profissional responsável, valores, totais..."
+                  value={formAnswers.necessidades_relatorio || ''}
+                  onChange={(e) => handleFieldChange('necessidades_relatorio', e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                />
+              </div>
+
+              {/* Terceira linha: Filtros Necessários (largura total) */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Filtros Necessários
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Ex.: Período inicial e final, setor, convênio, médico, tipo de atendimento, situação..."
+                  value={formAnswers.filtros_necessarios || ''}
+                  onChange={(e) => handleFieldChange('filtros_necessarios', e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                />
+              </div>
             </div>
           </div>
         )}
 
         {/* ========================================================================= */}
-        {/* CAMPOS ESPECÍFICOS: 5. NOVO SOFTWARE (SIMPLIFICADO — APENAS SEÇÃO PRINCIPAL) */}
+        {/* CAMPOS ESPECÍFICOS: 5. NOVO SOFTWARE (COM SETOR SOLICITANTE ANTES DA PROPOSTA) */}
         {/* ========================================================================= */}
         {selectedCatSlug === 'novo-programa' && (
-          <div className="p-5 sm:p-6 bg-purple-50/50 rounded-3xl border border-purple-200/80 shadow-xs space-y-5">
-            <div className="border-b border-purple-200/60 pb-3">
-              <h3 className="text-xs font-bold text-purple-950 uppercase tracking-wider">
-                PROPOSTA DE NOVO SOFTWARE
-              </h3>
-              <p className="text-[11px] text-purple-800/80 mt-0.5">
-                Descreva sua ideia de desenvolvimento ou automação para a equipe de tecnologia avaliar.
-              </p>
-            </div>
-
-            {/* 1. Descreva o Novo Software */}
+          <div className="space-y-6">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Descreva o Novo Software *
+                Setor / Unidade Solicitante *
               </label>
-              <textarea
-                rows={4}
+              <select
+                value={setorId}
+                onChange={(e) => setSetorId(e.target.value)}
                 required
-                placeholder="Descreva o software que deseja desenvolver, sua finalidade, quais funcionalidades deverá possuir e qual problema pretende resolver."
-                value={formAnswers.descreva_software || ''}
-                onChange={(e) => handleFieldChange('descreva_software', e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-purple-500 focus:bg-white"
-              />
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-blue-600 focus:bg-white"
+              >
+                <option value="">Selecione o setor...</option>
+                {sectors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* 2. Como o Processo Funciona Atualmente? */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Como o Processo Funciona Atualmente? *
-              </label>
-              <textarea
-                rows={3}
-                required
-                placeholder="Explique como essa atividade é realizada hoje. Ex.: planilhas de Excel, formulários impressos, controles manuais, mensagens ou sistemas existentes."
-                value={formAnswers.processo_atual || ''}
-                onChange={(e) => handleFieldChange('processo_atual', e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-purple-500 focus:bg-white"
-              />
-            </div>
+            <div className="p-5 sm:p-6 bg-purple-50/50 rounded-3xl border border-purple-200/80 shadow-xs space-y-5">
+              <div className="border-b border-purple-200/60 pb-3">
+                <h3 className="text-xs font-bold text-purple-950 uppercase tracking-wider">
+                  PROPOSTA DE NOVO SOFTWARE
+                </h3>
+                <p className="text-[11px] text-purple-800/80 mt-0.5">
+                  Descreva sua ideia de desenvolvimento ou automação para a equipe de tecnologia avaliar.
+                </p>
+              </div>
 
-            {/* 3. Benefícios Esperados para a Santa Casa */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Benefícios Esperados para a Santa Casa *
-              </label>
-              <textarea
-                rows={3}
-                required
-                placeholder="Descreva os benefícios esperados. Ex.: redução de retrabalho, economia de tempo, melhoria dos processos, segurança das informações e maior eficiência."
-                value={formAnswers.beneficios_esperados || ''}
-                onChange={(e) => handleFieldChange('beneficios_esperados', e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-purple-500 focus:bg-white"
-              />
+              {/* 1. Descreva o Novo Software */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Descreva o Novo Software *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Descreva o software que deseja desenvolver, sua finalidade, quais funcionalidades deverá possuir e qual problema pretende resolver."
+                  value={formAnswers.descreva_software || ''}
+                  onChange={(e) => handleFieldChange('descreva_software', e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-purple-500 focus:bg-white"
+                />
+              </div>
+
+              {/* 2. Como o Processo Funciona Atualmente? */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Como o Processo Funciona Atualmente? *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Explique como essa atividade é realizada hoje. Ex.: planilhas de Excel, formulários impressos, controles manuais, mensagens ou sistemas existentes."
+                  value={formAnswers.processo_atual || ''}
+                  onChange={(e) => handleFieldChange('processo_atual', e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-purple-500 focus:bg-white"
+                />
+              </div>
+
+              {/* 3. Benefícios Esperados para a Santa Casa */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Benefícios Esperados para a Santa Casa *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Descreva os benefícios esperados. Ex.: redução de retrabalho, economia de tempo, melhoria dos processos, segurança das informações e maior eficiência."
+                  value={formAnswers.beneficios_esperados || ''}
+                  onChange={(e) => handleFieldChange('beneficios_esperados', e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs leading-relaxed focus:ring-2 focus:ring-purple-500 focus:bg-white"
+                />
+              </div>
             </div>
           </div>
         )}

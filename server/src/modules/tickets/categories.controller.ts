@@ -4,7 +4,7 @@ import { query } from '../../config/database.js';
 export async function listCategories(req: Request, res: Response) {
   try {
     const catSql = `
-      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo,
+      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo, c.grupo_atendimento_id,
              s.id as setor_id, s.nome as setor_nome
       FROM categorias c
       LEFT JOIN setores s ON s.id = c.setor_responsavel_id
@@ -47,7 +47,7 @@ export async function getCategoryBySlug(req: Request, res: Response) {
   try {
     const { slug } = req.params;
     const catRes = await query(
-      `SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ativo,
+      `SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ativo, c.grupo_atendimento_id,
               s.id as setor_id, s.nome as setor_nome
        FROM categorias c
        LEFT JOIN setores s ON s.id = c.setor_responsavel_id

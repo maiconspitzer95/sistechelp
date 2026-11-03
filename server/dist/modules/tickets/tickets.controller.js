@@ -563,6 +563,19 @@ async function createTicket(req, res) {
         if (!setorSolicitante) {
             return res.status(400).json({ error: 'Por favor, selecione o setor solicitante' });
         }
+        // Validar formato UUID do setor solicitante
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!uuidRegex.test(setorSolicitante)) {
+            return res.status(400).json({ error: 'ID do setor solicitante inválido' });
+        }
+        // Validar existência e status ativo do setor no banco de dados
+        const sectorRes = await (0, database_js_1.query)('SELECT id, nome, ativo FROM setores WHERE id = $1', [setorSolicitante]);
+        if (sectorRes.rows.length === 0) {
+            return res.status(400).json({ error: 'Setor solicitante não encontrado' });
+        }
+        if (!sectorRes.rows[0].ativo) {
+            return res.status(400).json({ error: 'O setor solicitante selecionado está inativo' });
+        }
         const prioridadeFinal = prioridade || 'media';
         // Calcular prazo limite baseado no SLA
         const prazoLimite = new Date();
