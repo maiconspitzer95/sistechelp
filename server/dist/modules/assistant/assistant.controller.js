@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.askAssistant = askAssistant;
 const database_js_1 = require("../../config/database.js");
+const extensions_controller_js_1 = require("../extensions/extensions.controller.js");
 async function askAssistant(req, res) {
     try {
         const { question } = req.body;
@@ -10,6 +11,11 @@ async function askAssistant(req, res) {
             return res.status(400).json({ error: 'Pergunta não informada' });
         }
         const qLower = question.toLowerCase().trim();
+        // 0. Consulta Prioritária à Lista Oficial de Ramais da Santa Casa (Se for pergunta de ramal/contato)
+        const ramalResult = await (0, extensions_controller_js_1.searchRamalForChip)(question);
+        if (ramalResult) {
+            return res.json(ramalResult);
+        }
         // 0. Saudação e Apresentação Oficial do Chip
         if (qLower === 'oi' ||
             qLower === 'olá' ||
@@ -27,7 +33,7 @@ async function askAssistant(req, res) {
             qLower.includes('seu nome') ||
             qLower.includes('chip')) {
             return res.json({
-                reply: `Olá, ${user.nome.split(' ')[0]}! Eu sou o **Chip**, assistente virtual do Sistech Desk da **Santa Casa de Pelotas**! 👋\n\nEstou aqui para tirar dúvidas, orientar sobre sistemas, equipamentos ou te ajudar a abrir chamados para **TI**, **Comunicação e Marketing** ou **Manutenção**. Como posso te apoiar hoje?`,
+                reply: `Olá, ${user.nome.split(' ')[0]}! Eu sou o **Chip**, assistente virtual do SIC da **Santa Casa de Pelotas**! 👋\n\nEstou aqui para tirar dúvidas, orientar sobre sistemas, equipamentos ou te ajudar a abrir chamados para **TI**, **Comunicação e Marketing** ou **Manutenção**. Como posso te apoiar hoje?`,
                 suggestions: [
                     'Meu computador não liga',
                     'Preciso solicitar uma arte para divulgação',
@@ -96,7 +102,7 @@ async function askAssistant(req, res) {
             qLower.includes('redes sociais') ||
             qLower.includes('comunicação visual')) {
             return res.json({
-                reply: `📢 **Solicitação para Comunicação e Marketing:**\n\nPara pedidos de divulgação, confecção de artes gráficas, campanhas internas ou comunicação institucional:\n\n1. Selecione a categoria **"Comunicação e Marketing"** no Sistech Desk.\n2. Informe o **Título do Chamado** (ex: *Solicitação de arte para campanha de vacinação*).\n3. Descreva detalhadamente o objetivo, público-alvo, prazos e formato desejado.\n4. O chamado será encaminhado diretamente para a fila da equipe de **Comunicação e Marketing**!`,
+                reply: `📢 **Solicitação para Comunicação e Marketing:**\n\nPara pedidos de divulgação, confecção de artes gráficas, campanhas internas ou comunicação institucional:\n\n1. Selecione a categoria **"Comunicação e Marketing"** no SIC.\n2. Informe o **Título do Chamado** (ex: *Solicitação de arte para campanha de vacinação*).\n3. Descreva detalhadamente o objetivo, público-alvo, prazos e formato desejado.\n4. O chamado será encaminhado diretamente para a fila da equipe de **Comunicação e Marketing**!`,
                 action: 'open_ticket_marketing',
                 categoria_slug: 'marketing',
                 suggestions: ['Abrir chamado de Comunicação e Marketing', 'Consultar meus chamados'],
@@ -125,7 +131,7 @@ async function askAssistant(req, res) {
             qLower.includes('reparo predial') ||
             qLower.includes('conserto')) {
             return res.json({
-                reply: `🔧 **Solicitação para a Equipe de Manutenção:**\n\nPara reparos prediais, instalações elétricas, hidráulicas, mobiliário ou problemas estruturais:\n\n1. Selecione a categoria **"Manutenção"** no Sistech Desk.\n2. Informe o **Título do Chamado** (ex: *Ar-condicionado não está funcionando*).\n3. Na descrição, relate o problema e a **localização exata** do equipamento ou sala.\n4. O chamado será direcionado imediatamente para a equipe de **Manutenção** da Santa Casa!`,
+                reply: `🔧 **Solicitação para a Equipe de Manutenção:**\n\nPara reparos prediais, instalações elétricas, hidráulicas, mobiliário ou problemas estruturais:\n\n1. Selecione a categoria **"Manutenção"** no SIC.\n2. Informe o **Título do Chamado** (ex: *Ar-condicionado não está funcionando*).\n3. Na descrição, relate o problema e a **localização exata** do equipamento ou sala.\n4. O chamado será direcionado imediatamente para a equipe de **Manutenção** da Santa Casa!`,
                 action: 'open_ticket_manutencao',
                 categoria_slug: 'manutencao',
                 suggestions: ['Abrir chamado de Manutenção', 'Consultar meus chamados'],
@@ -176,7 +182,7 @@ async function askAssistant(req, res) {
         // 7. Solicitação de Logins
         if (qLower.includes('login') || qLower.includes('senha') || qLower.includes('novo usuario') || qLower.includes('acesso') || qLower.includes('cadastrar funcionario')) {
             return res.json({
-                reply: `👤 **Como solicitar novos logins ou acessos:**\n\n1. Utilize a opção **"Solicitar Login"** no menu inicial do Sistech Desk.\n2. Você pode incluir mais de um funcionário no mesmo chamado através do botão **"Adicionar Colaborador"**.\n3. Tenha em mãos o Nome Completo, R.E. e o setor do colaborador.\n4. O chamado será encaminhado para a equipe de **Tecnologia da Informação (TI)**.`,
+                reply: `👤 **Como solicitar novos logins ou acessos:**\n\n1. Utilize a opção **"Solicitar Login"** no menu inicial do SIC.\n2. Você pode incluir mais de um funcionário no mesmo chamado através do botão **"Adicionar Colaborador"**.\n3. Tenha em mãos o Nome Completo, R.E. e o setor do colaborador.\n4. O chamado será encaminhado para a equipe de **Tecnologia da Informação (TI)**.`,
                 action: 'open_ticket_login',
                 categoria_slug: 'solicitar-login',
                 suggestions: ['Abrir Solicitação de Login', 'Como encontrar o VNC?', 'Problema na impressora'],
@@ -185,7 +191,7 @@ async function askAssistant(req, res) {
         // 8. Orientação de Relatório
         if (qLower.includes('relatório') || qLower.includes('relatorio') || qLower.includes('extração de dados') || qLower.includes('extracao de dados')) {
             return res.json({
-                reply: "📊 **Como solicitar Relatórios ou Extração de Dados:**\n\n1. Acesse a categoria **\"Relatório\"** no Sistech Desk.\n2. Preencha o **Título do Relatório** e o **Sistema ou Módulo de Origem** (ex.: SISHOS / PEP — Módulo de Internação).\n3. Descreva detalhadamente **o que é necessário para o relatório** e, se houver, os **filtros necessários** (período, setor, convênio, etc.).\n4. O chamado será direcionado imediatamente para a fila da TI!",
+                reply: "📊 **Como solicitar Relatórios ou Extração de Dados:**\n\n1. Acesse a categoria **\"Relatório\"** no SIC.\n2. Preencha o **Título do Relatório** e o **Sistema ou Módulo de Origem** (ex.: SISHOS / PEP — Módulo de Internação).\n3. Descreva detalhadamente **o que é necessário para o relatório** e, se houver, os **filtros necessários** (período, setor, convênio, etc.).\n4. O chamado será direcionado imediatamente para a fila da TI!",
                 action: 'open_ticket_relatorio',
                 categoria_slug: 'relatorio',
                 suggestions: ['Abrir chamado de Relatório', 'Como encontrar o VNC?', 'Consultar meus chamados'],
@@ -199,13 +205,13 @@ async function askAssistant(req, res) {
             qLower.includes('automação') ||
             qLower.includes('automacao')) {
             return res.json({
-                reply: "🚀 **Como propor um Novo Software ou Automação:**\n\n1. Selecione a opção **\"Novo Software\"** no Sistech Desk.\n2. Preencha os 3 campos da proposta:\n   • **Descreva o Novo Software:** funcionalidades e problema a resolver;\n   • **Como o Processo Funciona Atualmente:** rotina atual do setor;\n   • **Benefícios Esperados para a Santa Casa:** ganhos de eficiência e tempo.\n3. O chamado será encaminhado para a equipe de desenvolvimento da TI!",
+                reply: "🚀 **Como propor um Novo Software ou Automação:**\n\n1. Selecione a opção **\"Novo Software\"** no SIC.\n2. Preencha os 3 campos da proposta:\n   • **Descreva o Novo Software:** funcionalidades e problema a resolver;\n   • **Como o Processo Funciona Atualmente:** rotina atual do setor;\n   • **Benefícios Esperados para a Santa Casa:** ganhos de eficiência e tempo.\n3. O chamado será encaminhado para a equipe de desenvolvimento da TI!",
                 action: 'open_ticket_novo_software',
                 categoria_slug: 'novo-programa',
                 suggestions: ['Abrir chamado de Novo Software', 'Como encontrar o VNC?', 'Consultar meus chamados'],
             });
         }
-        // 10. Pesquisa na Base de Conhecimento do Sistech Desk
+        // 10. Pesquisa na Base de Conhecimento do SIC
         const kbExact = await (0, database_js_1.query)(`SELECT titulo, conteudo, resumo
        FROM base_conhecimento
        WHERE ativo = true AND (

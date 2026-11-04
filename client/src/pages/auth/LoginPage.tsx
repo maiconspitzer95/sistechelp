@@ -54,10 +54,10 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <h1 className="text-2xl font-black text-slate-800 tracking-tight">
-            Portal do Colaborador
+            SIC — Sistema Integrado de Chamados
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Acesse para gerenciar seus chamados na <span className="font-semibold text-blue-800">Santa Casa de Pelotas</span>
+            Portal do Colaborador • <span className="font-semibold text-blue-800">Santa Casa de Pelotas</span>
           </p>
         </div>
 
@@ -157,9 +157,9 @@ export const LoginPage: React.FC = () => {
 
       {/* Identificação Institucional no Rodapé */}
       <footer className="mt-6 text-center text-xs text-slate-500">
-        <p className="font-semibold text-slate-700">Santa Casa de Pelotas</p>
+        <p className="font-semibold text-slate-700">SIC — Sistema Integrado de Chamados | Santa Casa de Pelotas</p>
         <p className="text-[11px] text-slate-400 mt-0.5">
-          Tecnologia da Informação • Sistema Sistech Desk v1.0
+          Tecnologia da Informação • Versão 1.0
         </p>
       </footer>
     </div>

@@ -253,7 +253,7 @@ export const GroupsManagementPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-600">
             <Shield className="w-4 h-4" />
-            Administração Sistech Desk
+            Administração SIC
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
             Grupos de Atendimento

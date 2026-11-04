@@ -131,6 +131,21 @@ async function runMigrations() {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `);
+        // 8.1 Opções dos Campos dos Formulários (Gerenciamento Dinâmico)
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS opcoes_campo_formulario (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        campo_id UUID NOT NULL REFERENCES campos_formulario(id) ON DELETE CASCADE,
+        nome VARCHAR(150) NOT NULL,
+        ordem INTEGER DEFAULT 0,
+        ativo BOOLEAN DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(campo_id, nome)
+      );
+      CREATE INDEX IF NOT EXISTS idx_opcoes_campo ON opcoes_campo_formulario(campo_id);
+      CREATE INDEX IF NOT EXISTS idx_opcoes_campo_ativo ON opcoes_campo_formulario(campo_id, ativo);
+    `);
         // 9. Chamados
         await client.query(`
       CREATE TABLE IF NOT EXISTS chamados (
@@ -302,6 +317,37 @@ async function runMigrations() {
       );
       CREATE INDEX IF NOT EXISTS idx_auditoria_usuario ON auditoria(usuario_id);
       CREATE INDEX IF NOT EXISTS idx_auditoria_entidade ON auditoria(entidade);
+    `);
+        // Tabelas de Ramais Internos e Histórico de Importações
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS ramais_internos (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        setor VARCHAR(255) NOT NULL,
+        descricao VARCHAR(255),
+        ramal VARCHAR(50) NOT NULL,
+        observacoes TEXT,
+        pagina_origem INT DEFAULT 1,
+        ativo BOOLEAN DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_ramais_setor ON ramais_internos(setor);
+      CREATE INDEX IF NOT EXISTS idx_ramais_ramal ON ramais_internos(ramal);
+      CREATE INDEX IF NOT EXISTS idx_ramais_ativo ON ramais_internos(ativo);
+
+      CREATE TABLE IF NOT EXISTS historico_importacoes_ramais (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        nome_arquivo VARCHAR(255) NOT NULL,
+        tamanho_bytes INT,
+        total_registros INT NOT NULL,
+        novos INT DEFAULT 0,
+        alterados INT DEFAULT 0,
+        removidos INT DEFAULT 0,
+        usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+        dados_diff JSONB,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
     `);
         // Sequência para geração de protocolos sem duplicidade
         await client.query(`

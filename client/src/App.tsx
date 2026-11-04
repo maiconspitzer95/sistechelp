@@ -16,6 +16,8 @@ import { UsersManagementPage } from './pages/admin/UsersManagementPage';
 import { SectorsManagementPage } from './pages/admin/SectorsManagementPage';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { GroupsManagementPage } from './pages/admin/GroupsManagementPage';
+import { FormsManagementPage } from './pages/admin/FormsManagementPage';
+import { ExtensionsManagementPage } from './pages/admin/ExtensionsManagementPage';
 import { KnowledgeBasePage } from './pages/knowledge/KnowledgeBasePage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -26,7 +28,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400 text-xs">
         <div className="flex flex-col items-center space-y-2">
           <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-          <span>Carregando Sistech Desk...</span>
+          <span>Carregando SIC...</span>
         </div>
       </div>
     );
@@ -80,6 +82,8 @@ export function App() {
             <Route path="admin/users" element={<UsersManagementPage />} />
             <Route path="admin/sectors" element={<SectorsManagementPage />} />
             <Route path="admin/groups" element={<GroupsManagementPage />} />
+            <Route path="admin/forms" element={<FormsManagementPage />} />
+            <Route path="admin/extensions" element={<ExtensionsManagementPage />} />
             <Route path="admin/audit" element={<AuditLogsPage />} />
           </Route>
 

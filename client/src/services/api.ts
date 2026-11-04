@@ -61,7 +61,30 @@ export const api = {
   getMyAssignedStats: () => apiRequest('/tickets/my-stats'),
   getMyAssignedTickets: (queryString = '') => apiRequest(`/tickets/my-assigned${queryString}`),
   getTicket: (id: string) => apiRequest(`/tickets/${id}`),
-  createTicket: (data: any) => apiRequest('/tickets', { method: 'POST', body: JSON.stringify(data) }),
+  createTicket: async (data: any) => {
+    if (typeof FormData !== 'undefined' && data instanceof FormData) {
+      const token = localStorage.getItem('sistech_token');
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const response = await fetch(`${BASE_URL}/tickets`, {
+        method: 'POST',
+        headers,
+        body: data,
+      });
+      const resData = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(resData.error || 'Erro ao registrar chamado');
+      }
+      return resData;
+    }
+    return apiRequest('/tickets', { method: 'POST', body: JSON.stringify(data) });
+  },
+  getAttachmentUrl: (ticketId: string, attachmentId: string, download = false) => {
+    const token = localStorage.getItem('sistech_token') || '';
+    return `${BASE_URL}/tickets/${ticketId}/attachments/${attachmentId}/${download ? 'download' : 'preview'}?token=${encodeURIComponent(token)}`;
+  },
   assignTicket: (id: string, data: { tecnico_id?: string; motivo?: string }) =>
     apiRequest(`/tickets/${id}/assign`, { method: 'POST', body: JSON.stringify(data) }),
   updateTicketStatus: (id: string, data: { status: string; motivo?: string }) =>
@@ -109,6 +132,42 @@ export const api = {
     apiRequest(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
   linkGroupCategories: (groupId: string, categoria_ids: string[]) =>
     apiRequest(`/groups/${groupId}/categories`, { method: 'PUT', body: JSON.stringify({ categoria_ids }) }),
+
+  // Opções Dinâmicas dos Formulários
+  getFormOptions: (queryString = '') => apiRequest(`/forms/options${queryString}`),
+  createFormOption: (data: any) =>
+    apiRequest('/forms/options', { method: 'POST', body: JSON.stringify(data) }),
+  updateFormOption: (id: string, data: any) =>
+    apiRequest(`/forms/options/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFormOption: (id: string) =>
+    apiRequest(`/forms/options/${id}`, { method: 'DELETE' }),
+
+  // Lista de Ramais Internos da Santa Casa
+  getExtensions: (queryString = '') => apiRequest(`/extensions${queryString}`),
+  createExtension: (data: any) =>
+    apiRequest('/extensions', { method: 'POST', body: JSON.stringify(data) }),
+  updateExtension: (id: string, data: any) =>
+    apiRequest(`/extensions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteExtension: (id: string) =>
+    apiRequest(`/extensions/${id}`, { method: 'DELETE' }),
+  previewPdfExtensions: async (formData: FormData) => {
+    const token = localStorage.getItem('sistech_token');
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const response = await fetch(`${BASE_URL}/extensions/preview-pdf`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    const resData = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(resData.error || 'Erro ao processar prévia do PDF');
+    }
+    return resData;
+  },
+  applyPdfExtensions: (data: any) =>
+    apiRequest('/extensions/apply-pdf', { method: 'POST', body: JSON.stringify(data) }),
+  getExtensionsHistory: () => apiRequest('/extensions/history'),
 
   // Auditoria
   getAuditLogs: (queryString = '') => apiRequest(`/audit${queryString}`),

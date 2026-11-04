@@ -1,3 +1,18 @@
+export interface FormFieldOption {
+  id: string;
+  campo_id: string;
+  nome: string;
+  ordem: number;
+  ativo: boolean;
+  created_at: string;
+  updated_at: string;
+  campo_nome?: string;
+  campo_rotulo?: string;
+  categoria_slug?: string;
+  categoria_nome?: string;
+  total_chamados_vinculados?: number;
+}
+
 export interface User {
   id: string;
   nome: string;
@@ -113,10 +128,25 @@ export interface Ticket {
     cargo?: string;
   }>;
   historico?: TicketHistoryEvent[];
+  anexos?: TicketAttachment[];
   avaliacao?: {
     nota: number;
     comentario?: string;
   };
+}
+
+export interface TicketAttachment {
+  id: string;
+  chamado_id: string;
+  mensagem_id?: string | null;
+  nome_original: string;
+  nome_arquivo: string;
+  caminho?: string;
+  mime_type: string;
+  tamanho_bytes: number;
+  enviado_por_id?: string;
+  enviado_por_nome?: string;
+  created_at: string;
 }
 
 export interface TicketHistoryEvent {
@@ -212,4 +242,43 @@ export interface Group {
     resolvidos: number;
     concluidos: number;
   };
+}
+
+export interface RamalItem {
+  id: string;
+  setor: string;
+  descricao?: string | null;
+  ramal: string;
+  observacoes?: string | null;
+  pagina_origem: number;
+  ativo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RamaisStats {
+  total_geral: number;
+  total_ativos: number;
+  total_inativos: number;
+  ultima_atualizacao: string | null;
+}
+
+export interface RamaisDiffPreview {
+  filename: string;
+  filesize: number;
+  total_pdf: number;
+  total_banco_atual: number;
+  resumo: {
+    novos: number;
+    alterados: number;
+    removidos: number;
+    inalterados: number;
+  };
+  diff: {
+    novos: Array<{ setor: string; ramal: string; pagina: number }>;
+    alterados: Array<{ id: string; setor: string; ramal_anterior: string; ramal_novo: string; pagina: number }>;
+    removidos: Array<{ id: string; setor: string; ramal: string; ativo: boolean }>;
+    inalterados: Array<{ id: string; setor: string; ramal: string }>;
+  };
+  extracted: Array<{ setor: string; ramal: string; pagina: number }>;
 }

@@ -19,6 +19,8 @@ import notificationsRoutes from './modules/notifications/notifications.routes.js
 import knowledgeRoutes from './modules/knowledge/knowledge.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
 import groupsRoutes from './modules/groups/groups.routes.js';
+import formsRoutes from './modules/forms/forms.routes.js';
+import extensionsRoutes from './modules/extensions/extensions.routes.js';
 
 export const app = express();
 export const server = http.createServer(app);
@@ -40,6 +42,9 @@ if (!fs.existsSync(uploadsPath)) {
     console.warn(`Aviso ao criar diretório de uploads: ${err.message}`);
   }
 }
+const attachmentsPath = path.join(uploadsPath, 'attachments');
+if (!fs.existsSync(attachmentsPath)) { try { fs.mkdirSync(attachmentsPath, { recursive: true }); } catch (e) {} }
+app.use('/uploads/attachments', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
 app.use('/uploads', express.static(uploadsPath));
 
 // Health check para monitoramento do Windows Server e PM2
@@ -56,7 +61,7 @@ app.get('/api/health', async (req, res) => {
 
   res.json({
     status: 'online',
-    app: 'Sistech Desk - Santa Casa de Pelotas',
+    app: 'SIC — Sistema Integrado de Chamados - Santa Casa de Pelotas',
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     database: dbStatus,
@@ -77,10 +82,12 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/knowledge', knowledgeRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/groups', groupsRoutes);
+app.use('/api/forms', formsRoutes);
+app.use('/api/extensions', extensionsRoutes);
 
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 app.use('/api', (req, res) => {
-  res.status(404).json({ error: 'Endpoint não encontrado na API do Sistech Desk' });
+  res.status(404).json({ error: 'Endpoint não encontrado na API do SIC' });
 });
 
 // Localização dos arquivos compilados do frontend (raiz/dist ou client/dist)

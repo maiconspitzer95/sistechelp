@@ -1,4 +1,7 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.updateStatus = void 0;
 exports.getQueueStats = getQueueStats;
@@ -11,6 +14,10 @@ exports.assignTicket = assignTicket;
 exports.updateTicketStatus = updateTicketStatus;
 exports.resolveTicket = resolveTicket;
 exports.completeTicket = completeTicket;
+exports.getTicketAttachment = getTicketAttachment;
+const path_1 = __importDefault(require("path"));
+const fs_1 = __importDefault(require("fs"));
+const attachments_js_1 = require("./attachments.js");
 const database_js_1 = require("../../config/database.js");
 const protocol_js_1 = require("../../utils/protocol.js");
 const audit_js_1 = require("../../utils/audit.js");
@@ -415,6 +422,14 @@ async function getTicket(req, res) {
                 return res.status(403).json({ error: 'Acesso negado: este chamado pertence a outro grupo de atendimento' });
             }
         }
+        // Buscar anexos vinculados ao chamado
+        const anexosRes = await (0, database_js_1.query)(`SELECT a.id, a.chamado_id, a.nome_original, a.nome_arquivo, a.mime_type, a.tamanho_bytes, a.created_at,
+              u.nome as enviado_por_nome
+       FROM anexos a
+       LEFT JOIN usuarios u ON u.id = a.enviado_por_id
+       WHERE a.chamado_id = $1
+       ORDER BY a.created_at ASC`, [ticket.id]);
+        ticket.anexos = anexosRes.rows;
         // Buscar histórico de eventos
         const histRes = await (0, database_js_1.query)(`SELECT h.*, u.nome as usuario_nome
        FROM historico_chamados h
@@ -434,10 +449,50 @@ async function getTicket(req, res) {
 }
 // 6. Criar novo chamado com Encaminhamento Automático por Grupo no Backend
 async function createTicket(req, res) {
+    const files = req.files || [];
     try {
         const user = req.user;
-        const { categoria_id, titulo, descricao, prioridade, vnc_ou_ip, setor_solicitante_id, respostas, colaboradores_acesso } = req.body;
+        let { categoria_id, titulo, descricao, prioridade, vnc_ou_ip, setor_solicitante_id, respostas, dados_formulario, colaboradores_acesso } = req.body;
+        if (!respostas && dados_formulario) {
+            respostas = dados_formulario;
+        }
+        if (typeof respostas === 'string') {
+            try {
+                respostas = JSON.parse(respostas);
+            }
+            catch {
+                respostas = {};
+            }
+        }
+        if (typeof colaboradores_acesso === 'string') {
+            try {
+                colaboradores_acesso = JSON.parse(colaboradores_acesso);
+            }
+            catch {
+                colaboradores_acesso = [];
+            }
+        }
+        // Validar limites e integridade dos arquivos anexados
+        if (files.length > 5) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
+            return res.status(400).json({ error: 'Você pode anexar no máximo 5 imagens por chamado' });
+        }
+        for (const file of files) {
+            if (file.size > 10 * 1024 * 1024) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
+                return res.status(400).json({
+                    error: `O arquivo "${file.originalname}" ultrapassa o limite de 10 MB permitido`,
+                });
+            }
+            if (!(0, attachments_js_1.isValidImageMagicBytes)(file.path)) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
+                return res.status(400).json({
+                    error: `O arquivo "${file.originalname}" não é uma imagem válida (PNG, JPG, JPEG ou WEBP)`,
+                });
+            }
+        }
         if (!categoria_id) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
             return res.status(400).json({ error: 'Categoria é obrigatória' });
         }
         // Buscar SLA, setor e GRUPO RESPONSÁVEL configurado no PostgreSQL para esta categoria
@@ -448,6 +503,7 @@ async function createTicket(req, res) {
       WHERE c.id = $1
     `, [categoria_id]);
         if (catRes.rows.length === 0) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
             return res.status(400).json({ error: 'Categoria inválida' });
         }
         const cat = catRes.rows[0];
@@ -460,6 +516,7 @@ async function createTicket(req, res) {
         let finalDescricao = descricao ? descricao.trim() : '';
         if (isLoginRequest) {
             if (!Array.isArray(colaboradores_acesso) || colaboradores_acesso.length === 0) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
                 return res.status(400).json({ error: 'Informe ao menos um colaborador para a solicitação de login' });
             }
             for (let i = 0; i < colaboradores_acesso.length; i++) {
@@ -492,6 +549,7 @@ async function createTicket(req, res) {
             const necessidades = (resp.necessidades_relatorio || '').trim();
             const filtros = (resp.filtros_necessarios || '').trim();
             if (!tituloRel) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
                 return res.status(400).json({ error: 'Por favor, informe o título do relatório' });
             }
             if (!sistOrigem) {
@@ -519,6 +577,7 @@ async function createTicket(req, res) {
             const procAtual = (resp.processo_atual || '').trim();
             const benefEsperados = (resp.beneficios_esperados || '').trim();
             if (!descSoftware) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
                 return res.status(400).json({ error: 'Por favor, descreva o novo software' });
             }
             if (!procAtual) {
@@ -545,35 +604,82 @@ async function createTicket(req, res) {
         }
         else if (isMarketingRequest) {
             if (!finalTitulo || !finalDescricao) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
                 return res.status(400).json({ error: 'Título e descrição da solicitação são obrigatórios para Comunicação e Marketing' });
             }
         }
         else if (isManutencaoRequest) {
             if (!finalTitulo || !finalDescricao) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
                 return res.status(400).json({ error: 'Título e descrição detalhada do problema/localização são obrigatórios para Manutenção' });
             }
         }
         else {
             if (!finalTitulo || !finalDescricao) {
+                (0, attachments_js_1.cleanupUploadedFiles)(files);
                 return res.status(400).json({ error: 'Por favor, informe o título e a descrição do problema' });
+            }
+            // Validação dinâmica para Software (opcional, mas se fornecido deve estar ativo)
+            if (cat.slug === 'software') {
+                const sistemaProblema = respostas?.sistema_problema;
+                if (sistemaProblema && typeof sistemaProblema === 'string' && sistemaProblema.trim()) {
+                    const optRes = await (0, database_js_1.query)(`SELECT o.id, o.ativo 
+             FROM opcoes_campo_formulario o
+             JOIN campos_formulario cf ON cf.id = o.campo_id
+             JOIN formularios f ON f.id = cf.formulario_id
+             JOIN categorias c ON c.id = f.categoria_id
+             WHERE c.slug = 'software' AND cf.nome_campo = 'sistema_problema' AND o.nome = $1`, [sistemaProblema.trim()]);
+                    if (optRes.rows.length === 0 || !optRes.rows[0].ativo) {
+                        (0, attachments_js_1.cleanupUploadedFiles)(files);
+                        return res.status(400).json({
+                            error: `A opção de sistema ou módulo "${sistemaProblema}" foi desativada ou não está mais disponível para novas solicitações. Por favor, selecione uma opção ativa.`,
+                        });
+                    }
+                }
+            }
+            // Validação dinâmica para Hardware e Rede (campo obrigatório e deve estar ativo)
+            if (cat.slug === 'hardware-rede') {
+                const tipoEquipamento = respostas?.tipo_equipamento;
+                if (!tipoEquipamento || typeof tipoEquipamento !== 'string' || !tipoEquipamento.trim()) {
+                    (0, attachments_js_1.cleanupUploadedFiles)(files);
+                    return res.status(400).json({
+                        error: 'O tipo de equipamento ou serviço é obrigatório para Hardware e Rede',
+                    });
+                }
+                const optRes = await (0, database_js_1.query)(`SELECT o.id, o.ativo 
+           FROM opcoes_campo_formulario o
+           JOIN campos_formulario cf ON cf.id = o.campo_id
+           JOIN formularios f ON f.id = cf.formulario_id
+           JOIN categorias c ON c.id = f.categoria_id
+           WHERE c.slug = 'hardware-rede' AND cf.nome_campo = 'tipo_equipamento' AND o.nome = $1`, [tipoEquipamento.trim()]);
+                if (optRes.rows.length === 0 || !optRes.rows[0].ativo) {
+                    (0, attachments_js_1.cleanupUploadedFiles)(files);
+                    return res.status(400).json({
+                        error: `A opção de equipamento ou serviço "${tipoEquipamento}" foi desativada ou não está mais disponível para novas solicitações. Por favor, selecione uma opção ativa.`,
+                    });
+                }
             }
         }
         const protocolo = await (0, protocol_js_1.generateProtocol)();
         const setorSolicitante = setor_solicitante_id || user.setor_id;
         if (!setorSolicitante) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
             return res.status(400).json({ error: 'Por favor, selecione o setor solicitante' });
         }
         // Validar formato UUID do setor solicitante
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         if (!uuidRegex.test(setorSolicitante)) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
             return res.status(400).json({ error: 'ID do setor solicitante inválido' });
         }
         // Validar existência e status ativo do setor no banco de dados
         const sectorRes = await (0, database_js_1.query)('SELECT id, nome, ativo FROM setores WHERE id = $1', [setorSolicitante]);
         if (sectorRes.rows.length === 0) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
             return res.status(400).json({ error: 'Setor solicitante não encontrado' });
         }
         if (!sectorRes.rows[0].ativo) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
             return res.status(400).json({ error: 'O setor solicitante selecionado está inativo' });
         }
         const prioridadeFinal = prioridade || 'media';
@@ -603,6 +709,22 @@ async function createTicket(req, res) {
             cat.grupo_atendimento_id,
         ]);
         const ticket = insertRes.rows[0];
+        // Inserir anexos no PostgreSQL vinculados ao chamado
+        if (files.length > 0) {
+            for (const file of files) {
+                await (0, database_js_1.query)(`INSERT INTO anexos (
+            chamado_id, nome_original, nome_arquivo, caminho, mime_type, tamanho_bytes, enviado_por_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [
+                    ticket.id,
+                    file.originalname,
+                    file.filename,
+                    path_1.default.join('uploads', 'attachments', file.filename),
+                    file.mimetype,
+                    file.size,
+                    user.id,
+                ]);
+            }
+        }
         // Inserir respostas dinâmicas caso fornecidas
         if (respostas || colaboradores_acesso) {
             await (0, database_js_1.query)(`INSERT INTO respostas_formulario (chamado_id, dados, colaboradores_acesso)
@@ -644,6 +766,9 @@ async function createTicket(req, res) {
         return res.status(201).json({ ticket });
     }
     catch (error) {
+        if (files && files.length > 0) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
+        }
         console.error('Erro ao abrir chamado:', error);
         return res.status(500).json({ error: 'Erro ao abrir chamado' });
     }
@@ -924,3 +1049,50 @@ async function completeTicket(req, res) {
     }
 }
 exports.updateStatus = updateTicketStatus;
+// 12. Obter ou baixar anexo de chamado com validação estrita de permissões
+async function getTicketAttachment(req, res) {
+    try {
+        const { id, attachmentId } = req.params;
+        const download = req.query.download === 'true' || req.path.endsWith('/download');
+        const user = req.user;
+        const anexoRes = await (0, database_js_1.query)(`SELECT a.*, c.solicitante_id, c.tecnico_id, c.grupo_atendimento_id, ea.slug as grupo_slug
+       FROM anexos a
+       JOIN chamados c ON c.id = a.chamado_id
+       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
+       WHERE a.id = $1 AND (c.id::text = $2 OR c.protocolo = $2)`, [attachmentId, id]);
+        if (anexoRes.rows.length === 0) {
+            return res.status(404).json({ error: 'Anexo não encontrado' });
+        }
+        const anexo = anexoRes.rows[0];
+        // Regras de permissão:
+        // - Administrador Master: acesso total
+        // - Solicitante do chamado: acesso aos seus anexos
+        // - Atendentes autorizados do grupo responsável (ex: Comunicação e Marketing) ou técnico atribuído
+        const isMaster = user.perfil_codigo === 'master';
+        const isSolicitante = anexo.solicitante_id === user.id;
+        if (!isMaster && !isSolicitante) {
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            const isAssigned = anexo.tecnico_id === user.id;
+            const inGroup = anexo.grupo_atendimento_id && perms.groupIds.includes(anexo.grupo_atendimento_id);
+            if (!isAssigned && !inGroup) {
+                return res.status(403).json({
+                    error: 'Acesso negado: anexos restritos aos atendentes autorizados de Comunicação e Marketing ou solicitante',
+                });
+            }
+        }
+        const basePath = (0, attachments_js_1.getAttachmentsDir)();
+        const filePath = path_1.default.resolve(basePath, anexo.nome_arquivo);
+        if (!fs_1.default.existsSync(filePath)) {
+            return res.status(404).json({ error: 'Arquivo do anexo não encontrado no servidor' });
+        }
+        res.setHeader('Content-Type', anexo.mime_type || 'image/png');
+        const disposition = download ? 'attachment' : 'inline';
+        res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(anexo.nome_original)}"`);
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        return res.sendFile(filePath);
+    }
+    catch (error) {
+        console.error('Erro ao acessar anexo:', error);
+        return res.status(500).json({ error: 'Erro ao carregar anexo' });
+    }
+}

@@ -14,6 +14,7 @@ import {
   Building2,
   HelpCircle,
   Layers,
+  PhoneCall,
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
@@ -43,7 +44,7 @@ export const Sidebar: React.FC = () => {
         </div>
         <div className="flex flex-col">
           <span className="text-base font-extrabold tracking-wide text-white flex items-center gap-1">
-            Sistech <span className="text-brand-cyan">Desk</span>
+            SIC
           </span>
           <span className="text-[10px] text-slate-400 uppercase tracking-wider font-medium">
             Santa Casa de Pelotas
@@ -117,10 +118,20 @@ export const Sidebar: React.FC = () => {
                 <span>Setores da Santa Casa</span>
               </NavLink>
               {isMaster && (
-                <NavLink to="/admin/audit" className={linkClass}>
+                <>
+                  <NavLink to="/admin/forms" className={linkClass}>
+                    <Layers className="w-4 h-4 text-cyan-400" />
+                    <span>Configuração dos Formulários</span>
+                  </NavLink>
+                  <NavLink to="/admin/extensions" className={linkClass}>
+                    <PhoneCall className="w-4 h-4 text-amber-400" />
+                    <span>Lista de Ramais</span>
+                  </NavLink>
+                  <NavLink to="/admin/audit" className={linkClass}>
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>Auditoria & Segurança</span>
-                </NavLink>
+                    <span>Auditoria & Segurança</span>
+                  </NavLink>
+                </>
               )}
             </nav>
           </div>
@@ -133,7 +144,6 @@ export const Sidebar: React.FC = () => {
           <HelpCircle className="w-4 h-4 text-blue-400 shrink-0" />
           <div className="leading-tight">
             <div className="font-medium text-slate-300">Suporte Interno TI</div>
-            <div className="text-[10px] text-slate-500">Ramal 1234 • Sala TI</div>
           </div>
         </div>
       </div>

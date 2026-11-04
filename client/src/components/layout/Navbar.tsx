@@ -40,7 +40,7 @@ export const Navbar: React.FC = () => {
             Santa Casa de Pelotas
           </span>
           <span className="text-sm font-bold text-slate-800">
-            Central de Chamados Internos
+            SIC — Sistema Integrado de Chamados
           </span>
         </div>
       </div>

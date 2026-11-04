@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
-import { Category, Sector } from '../../types';
+import { Category, Sector, FormFieldOption } from '../../types';
 import {
   Monitor,
   Wifi,
@@ -17,6 +17,8 @@ import {
   Trash2,
   Send,
   HelpCircle,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react';
 
 export const NewTicketPage: React.FC = () => {
@@ -37,6 +39,98 @@ export const NewTicketPage: React.FC = () => {
   const [prioridade, setPrioridade] = useState<'baixa' | 'media' | 'alta' | 'urgente'>('media');
   const [setorId, setSetorId] = useState(user?.setor_id || '');
   const [vncOuIp, setVncOuIp] = useState('');
+
+  // Opções dinâmicas carregadas do PostgreSQL
+  const [softwareOptions, setSoftwareOptions] = useState<FormFieldOption[]>([]);
+  const [hardwareOptions, setHardwareOptions] = useState<FormFieldOption[]>([]);
+
+  useEffect(() => {
+    loadDynamicFormOptions();
+  }, [selectedCatSlug]);
+
+  const loadDynamicFormOptions = async () => {
+    try {
+      const [swRes, hwRes] = await Promise.all([
+        api.getFormOptions('?category=software&field=sistema_problema'),
+        api.getFormOptions('?category=hardware-rede&field=tipo_equipamento'),
+      ]);
+      setSoftwareOptions(swRes.options || []);
+      setHardwareOptions(hwRes.options || []);
+    } catch (err) {
+      console.error('Erro ao carregar opções dinâmicas dos formulários:', err);
+    }
+  };
+
+  // Estados para anexo de imagens de referência (Comunicação e Marketing)
+  const [selectedImages, setSelectedImages] = useState<File[]>([]);
+  const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      imagePreviews.forEach((p) => URL.revokeObjectURL(p.url));
+    };
+  }, [imagePreviews]);
+
+  const handleImagesSelected = (files: FileList | File[]) => {
+    setImageError(null);
+    const newFiles: File[] = [];
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp'];
+
+    const totalAllowed = 5 - selectedImages.length;
+    if (totalAllowed <= 0) {
+      setImageError('Limite atingido: você pode anexar no máximo 5 imagens por chamado.');
+      return;
+    }
+
+    const fileArray = Array.from(files);
+    if (fileArray.length > totalAllowed) {
+      setImageError(`Você só pode adicionar mais ${totalAllowed} imagem(ns). O limite é de 5 imagens por chamado.`);
+    }
+
+    const filesToProcess = fileArray.slice(0, totalAllowed);
+
+    for (const file of filesToProcess) {
+      const ext = '.' + file.name.split('.').pop()?.toLowerCase();
+      if (!allowedTypes.includes(file.type.toLowerCase()) && !allowedExtensions.includes(ext)) {
+        setImageError(`Arquivo inválido ("${file.name}"). Aceitamos apenas imagens PNG, JPG, JPEG e WEBP.`);
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setImageError(`A imagem "${file.name}" ultrapassa o limite máximo de 10 MB.`);
+        continue;
+      }
+      newFiles.push(file);
+    }
+
+    if (newFiles.length > 0) {
+      setSelectedImages((prev) => [...prev, ...newFiles]);
+      const newPreviews = newFiles.map((file) => ({
+        file,
+        url: URL.createObjectURL(file),
+      }));
+      setImagePreviews((prev) => [...prev, ...newPreviews]);
+    }
+  };
+
+  const handleRemoveImage = (indexToRemove: number) => {
+    setImagePreviews((prev) => {
+      const target = prev[indexToRemove];
+      if (target?.url) URL.revokeObjectURL(target.url);
+      return prev.filter((_, i) => i !== indexToRemove);
+    });
+    setSelectedImages((prev) => prev.filter((_, i) => i !== indexToRemove));
+    setImageError(null);
+  };
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
 
   // Respostas específicas por categoria
   const [formAnswers, setFormAnswers] = useState<Record<string, any>>({});
@@ -229,20 +323,39 @@ export const NewTicketPage: React.FC = () => {
 
       const isNoVnc = ['solicitar-login', 'relatorio', 'novo-programa', 'marketing', 'manutencao'].includes(selectedCatSlug);
 
-      const payload = {
-        categoria_id: currentCategory.id,
-        setor_solicitante_id: finalSetorId,
-        titulo: finalTitulo,
-        descricao: finalDescricao,
-        prioridade: (selectedCatSlug === 'relatorio' || selectedCatSlug === 'novo-programa') ? 'media' : prioridade,
-        vnc_ou_ip: isNoVnc ? null : (vncOuIp.trim() || null),
-        respostas: formAnswers,
-        colaboradores_acesso: selectedCatSlug === 'solicitar-login' ? colaboradoresLogin : [],
-      };
+      if (selectedCatSlug === 'marketing' && selectedImages.length > 0) {
+        const formData = new FormData();
+        formData.append('categoria_id', currentCategory.id);
+        formData.append('setor_solicitante_id', finalSetorId);
+        formData.append('titulo', finalTitulo);
+        formData.append('descricao', finalDescricao);
+        formData.append('prioridade', prioridade);
+        formData.append('vnc_ou_ip', '');
+        formData.append('respostas', JSON.stringify(formAnswers));
+        formData.append('colaboradores_acesso', JSON.stringify([]));
 
-      const res = await api.createTicket(payload);
-      navigate(`/collaborator/tickets/${res.ticket.id}`);
-    } catch (err: any) {
+        for (const img of selectedImages) {
+          formData.append('imagens', img);
+        }
+
+        const res = await api.createTicket(formData);
+        navigate(`/collaborator/tickets/${res.ticket.id}`);
+      } else {
+        const payload = {
+          categoria_id: currentCategory.id,
+          setor_solicitante_id: finalSetorId,
+          titulo: finalTitulo,
+          descricao: finalDescricao,
+          prioridade: (selectedCatSlug === 'relatorio' || selectedCatSlug === 'novo-programa') ? 'media' : prioridade,
+          vnc_ou_ip: isNoVnc ? null : (vncOuIp.trim() || null),
+          respostas: formAnswers,
+          colaboradores_acesso: selectedCatSlug === 'solicitar-login' ? colaboradoresLogin : [],
+        };
+
+        const res = await api.createTicket(payload);
+        navigate(`/collaborator/tickets/${res.ticket.id}`);
+      }
+      } catch (err: any) {
       setError(err.message || 'Erro ao registrar chamado');
     } finally {
       setSubmitting(false);
@@ -303,21 +416,20 @@ export const NewTicketPage: React.FC = () => {
               setFormAnswers({});
               setError(null);
             }}
-            className={`p-3 rounded-2xl border text-left transition flex flex-col items-start justify-between ${
+            className={`p-3.5 rounded-2xl border text-left transition flex flex-col items-start justify-start gap-2 h-full ${
               selectedCatSlug === c.slug
                 ? 'border-blue-600 bg-blue-50/70 text-blue-800 shadow-sm font-semibold'
                 : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
             }`}
           >
             <div
-              className={`p-2 rounded-xl mb-2 ${
+              className={`p-2 rounded-xl ${
                 selectedCatSlug === c.slug ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
               }`}
             >
               {getCatIcon(c.slug)}
             </div>
-            <div className="text-xs">{c.nome}</div>
-            <div className="text-[10px] text-slate-400 mt-0.5">SLA: {c.sla_horas}h</div>
+            <div className="text-xs leading-snug">{c.nome}</div>
           </button>
         ))}
       </div>
@@ -332,11 +444,8 @@ export const NewTicketPage: React.FC = () => {
       {/* Formulário Principal */}
       <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6">
         <div className="border-b border-slate-100 pb-4">
-          <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-            <span>Formulário de {currentCategory?.nome}</span>
-            <span className="text-[11px] font-medium bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full">
-              SLA Máximo: {currentCategory?.sla_horas} horas
-            </span>
+          <h2 className="text-base font-bold text-slate-800">
+            Formulário de {currentCategory?.nome}
           </h2>
           <p className="text-xs text-slate-500 mt-1">{currentCategory?.descricao}</p>
         </div>
@@ -428,23 +537,151 @@ export const NewTicketPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Descrição Detalhada do Problema *
+                {selectedCatSlug === 'marketing' ? 'DESCRIÇÃO DA SOLICITAÇÃO *' : 'Descrição Detalhada do Problema *'}
               </label>
               <textarea
-                rows={3}
+                rows={selectedCatSlug === 'marketing' ? 4 : 3}
                 value={descricao}
                 onChange={(e) => setDescricao(e.target.value)}
                 placeholder={
                   selectedCatSlug === 'marketing'
-                    ? 'Descreva o que precisa ser realizado pela equipe de Comunicação e Marketing.'
+                    ? 'Descreva o material desejado. Ex.: placa, cartaz, banner ou arte digital. Informe o texto que deverá aparecer, tamanho ou medidas, cores desejadas, quantidade, local onde será utilizado ou instalado e outras orientações importantes.'
                     : selectedCatSlug === 'manutencao'
                     ? 'Descreva o problema encontrado e, se necessário, informe a localização exata do equipamento ou ambiente.'
                     : 'Descreva detalhadamente o que está ocorrendo, horário de início e pessoas afetadas...'
                 }
                 required
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                className={`w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-blue-600 focus:bg-white resize-y ${
+                  selectedCatSlug === 'marketing' ? 'min-h-[110px]' : ''
+                }`}
               />
             </div>
+
+            {/* Campo de Anexar Imagens de Referência — Exclusivo de Comunicação e Marketing */}
+            {selectedCatSlug === 'marketing' && (
+              <div className="space-y-2 pt-1">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      ANEXE ALGUM EXEMPLO
+                    </label>
+                    <span className="text-[11px] text-slate-400 font-medium">Opcional</span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Se possuir uma imagem, modelo ou referência do material desejado, anexe aqui para ajudar nossa equipe.
+                  </p>
+                </div>
+
+                {/* Área de Upload com borda tracejada e ícone de imagem */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    if (e.dataTransfer.files) {
+                      handleImagesSelected(e.dataTransfer.files);
+                    }
+                  }}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all duration-200 flex flex-col items-center justify-center ${
+                    isDragging
+                      ? 'border-blue-600 bg-blue-50/80 scale-[1.01]'
+                      : 'border-blue-200 hover:border-blue-400 bg-blue-50/30 hover:bg-blue-50/50'
+                  }`}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) {
+                        handleImagesSelected(e.target.files);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                  <div className="w-12 h-12 rounded-2xl bg-blue-100/70 flex items-center justify-center text-blue-600 mb-2">
+                    <ImageIcon className="w-6 h-6" />
+                  </div>
+                  <p className="text-xs font-bold text-slate-700">
+                    Arraste imagens aqui ou clique para selecionar
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    PNG, JPG ou WEBP — até 10 MB por imagem
+                  </p>
+                </div>
+
+                {/* Alerta de validação amigável */}
+                {imageError && (
+                  <div className="flex items-center space-x-1.5 p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{imageError}</span>
+                  </div>
+                )}
+
+                {/* Miniaturas das imagens selecionadas */}
+                {imagePreviews.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span className="font-semibold text-slate-700">
+                        Imagens selecionadas ({imagePreviews.length}/5):
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                      {imagePreviews.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="relative group bg-white border border-slate-200 rounded-2xl p-2 shadow-xs hover:shadow-sm transition"
+                        >
+                          <div className="w-full h-24 rounded-xl overflow-hidden bg-slate-100 flex items-center justify-center">
+                            <img
+                              src={item.url}
+                              alt={item.file.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+
+                          <div className="mt-1.5 px-0.5">
+                            <p
+                              className="text-[11px] font-semibold text-slate-800 truncate"
+                              title={item.file.name}
+                            >
+                              {item.file.name}
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              {formatFileSize(item.file.size)}
+                            </p>
+                          </div>
+
+                          {/* Botão Remover antes do envio */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemoveImage(idx);
+                            }}
+                            className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shadow-md transition"
+                            title="Remover imagem"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -467,12 +704,11 @@ export const NewTicketPage: React.FC = () => {
                   className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs"
                 >
                   <option value="">Selecione o sistema (opcional)...</option>
-                  <option value="SISHOS / PEP">SISHOS / PEP</option>
-                  <option value="PEP Enfermagem">PEP Enfermagem</option>
-                  <option value="Prontuário Eletrônico">Prontuário Eletrônico</option>
-                  <option value="Laboratório / PACS">Laboratório / PACS</option>
-                  <option value="Financeiro / Faturamento">Financeiro / Faturamento</option>
-                  <option value="Outro">Outro</option>
+                  {softwareOptions.map((opt) => (
+                    <option key={opt.id} value={opt.nome}>
+                      {opt.nome}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -511,12 +747,11 @@ export const NewTicketPage: React.FC = () => {
                   className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs"
                 >
                   <option value="">Selecione o tipo de equipamento...</option>
-                  <option value="Impressora Laser / Térmica">Impressora Laser / Térmica</option>
-                  <option value="Computador / Monitor">Computador / Monitor</option>
-                  <option value="Ponto de Rede / Sem Internet">Ponto de Rede / Sem Internet</option>
-                  <option value="Telefone IP / Ramal">Telefone IP / Ramal</option>
-                  <option value="Leitor de Código de Barras">Leitor de Código de Barras</option>
-                  <option value="No-Break / Estabilizador">No-Break / Estabilizador</option>
+                  {hardwareOptions.map((opt) => (
+                    <option key={opt.id} value={opt.nome}>
+                      {opt.nome}
+                    </option>
+                  ))}
                 </select>
               </div>
 

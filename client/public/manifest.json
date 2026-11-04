@@ -1,0 +1,18 @@
+{
+  "short_name": "SIC",
+  "name": "SIC — Sistema Integrado de Chamados",
+  "description": "SIC — Sistema Integrado de Chamados | Santa Casa de Pelotas",
+  "icons": [
+    {
+      "src": "/assets/mascote-chip.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "display": "standalone",
+  "orientation": "portrait"
+}

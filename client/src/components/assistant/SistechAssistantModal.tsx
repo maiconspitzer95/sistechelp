@@ -21,7 +21,7 @@ export const SistechAssistantModal: React.FC = () => {
     {
       id: 'welcome',
       sender: 'chip',
-      text: 'Olá! Eu sou o Chip, assistente virtual da TI da Santa Casa de Pelotas! 👋 Como posso ajudar você hoje?',
+      text: 'Olá! Eu sou o Chip, assistente virtual do SIC da Santa Casa de Pelotas! 👋 Como posso ajudar você hoje?',
       suggestions: [
         'Como encontrar o VNC?',
         'Problema na impressora',
@@ -108,7 +108,7 @@ export const SistechAssistantModal: React.FC = () => {
         <button
           onClick={() => setIsOpen(true)}
           className="fixed bottom-6 right-6 z-50 flex items-center space-x-3 bg-gradient-to-r from-blue-700 to-navy-900 text-white pl-3 pr-5 py-2.5 rounded-full shadow-2xl hover:shadow-blue-500/30 hover:scale-105 active:scale-95 transition-all duration-200 border-2 border-brand-cyan/40 group"
-          title="Falar com o Chip - Assistente Virtual da TI"
+          title="Falar com o Chip — Assistente Virtual do SIC"
         >
           <div className="relative shrink-0">
             <ChipMascot size="md" className="w-10 h-10 drop-shadow" />
@@ -118,7 +118,7 @@ export const SistechAssistantModal: React.FC = () => {
             <span className="text-xs font-bold leading-tight flex items-center gap-1 text-white">
               Chip <Sparkles className="w-3 h-3 text-cyan-300 animate-pulse" />
             </span>
-            <span className="text-[10px] text-cyan-200 font-medium">Assistente de TI</span>
+            <span className="text-[10px] text-cyan-200 font-medium">Assistente do SIC</span>
           </div>
         </button>
       )}
@@ -132,7 +132,7 @@ export const SistechAssistantModal: React.FC = () => {
               <ChipMascot size="sm" className="w-10 h-10 drop-shadow" />
               <div className="flex flex-col">
                 <span className="text-sm font-bold flex items-center gap-1.5 text-white">
-                  Chip — Assistente de TI
+                  Chip — Assistente Virtual do SIC
                 </span>
                 <span className="text-[11px] text-slate-300">Santa Casa de Pelotas • Atendimento Online</span>
               </div>
@@ -158,7 +158,7 @@ export const SistechAssistantModal: React.FC = () => {
                   <div className="flex items-center gap-1.5 mb-1 pl-1">
                     <ChipMascot size="xs" className="w-4 h-4" />
                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                      Chip • Assistente TI
+                      Chip • Assistente do SIC
                     </span>
                   </div>
                 )}
@@ -204,7 +204,7 @@ export const SistechAssistantModal: React.FC = () => {
             {loading && (
               <div className="flex items-center space-x-2 text-slate-500 text-xs py-2 pl-1">
                 <ChipMascot size="xs" className="w-5 h-5 animate-bounce" />
-                <span>Chip está consultando a base de TI...</span>
+                <span>Chip está consultando a base do SIC...</span>
               </div>
             )}
             <div ref={messagesEndRef} />

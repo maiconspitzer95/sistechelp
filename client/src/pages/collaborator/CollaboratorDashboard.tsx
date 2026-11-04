@@ -129,10 +129,10 @@ export const CollaboratorDashboard: React.FC = () => {
         <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-3 text-center md:text-left max-w-2xl">
             <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-cyan-300 text-xs font-semibold border border-white/10">
-              <span>Santa Casa de Pelotas • Central de Chamados</span>
+              <span>Santa Casa de Pelotas • SIC — Sistema Integrado de Chamados</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Olá, <span className="text-cyan-300">{user?.nome?.split(' ')[0]}</span>! Precisa de suporte hoje?
+              Bem-vindo ao SIC, <span className="text-cyan-300">{user?.nome?.split(' ')[0]}</span>!
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
               Abra chamados para suporte a TI, Comunicação e Marketing, Manutenção e solicitações gerais com facilidade.
@@ -176,7 +176,7 @@ export const CollaboratorDashboard: React.FC = () => {
           <div className="shrink-0 flex items-center justify-center">
             <ChipMascot
               size="banner"
-              alt="Mascote Chip — Assistente Oficial da TI"
+              alt="Mascote Chip — Assistente Virtual do SIC"
               interactive={true}
               className="drop-shadow-2xl"
             />

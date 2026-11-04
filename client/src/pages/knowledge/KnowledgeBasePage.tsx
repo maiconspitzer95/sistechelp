@@ -76,7 +76,7 @@ export const KnowledgeBasePage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <span>Base de Conhecimento Sistech</span>
+            <span>Base de Conhecimento SIC</span>
             <span className="text-xs font-semibold bg-purple-100 text-purple-800 px-2.5 py-0.5 rounded-full">
               Autoatendimento TI
             </span>

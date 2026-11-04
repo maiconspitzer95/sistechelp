@@ -76,6 +76,9 @@ if (!fs.existsSync(uploadsPath)) {
     console.warn(`Aviso ao criar diretório de uploads: ${err.message}`);
   }
 }
+const attachmentsPath = path.join(uploadsPath, 'attachments');
+if (!fs.existsSync(attachmentsPath)) { try { fs.mkdirSync(attachmentsPath, { recursive: true }); } catch (e) {} }
+app.use('/uploads/attachments', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
 app.use('/uploads', express.static(uploadsPath));
 
 // 5. Rota de Health Check para monitoramento (Windows Server, PM2, Zabbix, etc.)
@@ -92,7 +95,7 @@ app.get('/api/health', async (req, res) => {
 
   res.json({
     status: 'online',
-    app: 'Sistech Desk - Santa Casa de Pelotas',
+    app: 'SIC — Sistema Integrado de Chamados - Santa Casa de Pelotas',
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     database: dbStatus,
@@ -114,6 +117,8 @@ try {
   const knowledgeRoutes = require('./server/dist/modules/knowledge/knowledge.routes.js').default;
   const auditRoutes = require('./server/dist/modules/audit/audit.routes.js').default;
   const groupsRoutes = require('./server/dist/modules/groups/groups.routes.js').default;
+  const formsRoutes = require('./server/dist/modules/forms/forms.routes.js').default;
+  const extensionsRoutes = require('./server/dist/modules/extensions/extensions.routes.js').default;
 
   app.use('/api/auth', authRoutes);
   app.use('/api/users', usersRoutes);
@@ -126,13 +131,15 @@ try {
   app.use('/api/knowledge', knowledgeRoutes);
   app.use('/api/audit', auditRoutes);
   app.use('/api/groups', groupsRoutes);
+  app.use('/api/forms', formsRoutes);
+  app.use('/api/extensions', extensionsRoutes);
 } catch (routeErr) {
   console.error('❌ Erro ao carregar rotas da API:', routeErr.message);
 }
 
 // 7. Tratamento de 404 exclusivo para a API (evita que caiam no fallback HTML do React)
 app.use('/api', (req, res) => {
-  res.status(404).json({ error: 'Endpoint não encontrado na API do Sistech Desk' });
+  res.status(404).json({ error: 'Endpoint não encontrado na API do SIC' });
 });
 
 // 8. Servir arquivos estáticos do Frontend compilado (React + Vite)
@@ -179,13 +186,13 @@ app.use((err, req, res, next) => {
   if (res.headersSent) {
     return next(err);
   }
-  res.status(500).json({ error: 'Erro interno no servidor do Sistech Desk' });
+  res.status(500).json({ error: 'Erro interno no servidor do SIC' });
 });
 
 // 11. Inicialização do Servidor e Diagnóstico
 async function startServer() {
   console.log('=======================================================');
-  console.log('🏥 SISTECH DESK — CENTRAL DE CHAMADOS INTERNOS');
+  console.log('🏥 SIC — SISTEMA INTEGRADO DE CHAMADOS');
   console.log('   Santa Casa de Pelotas — Tecnologia da Informação');
   console.log('=======================================================');
 

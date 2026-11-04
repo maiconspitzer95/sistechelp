@@ -26,6 +26,8 @@ const notifications_routes_js_1 = __importDefault(require("./modules/notificatio
 const knowledge_routes_js_1 = __importDefault(require("./modules/knowledge/knowledge.routes.js"));
 const audit_routes_js_1 = __importDefault(require("./modules/audit/audit.routes.js"));
 const groups_routes_js_1 = __importDefault(require("./modules/groups/groups.routes.js"));
+const forms_routes_js_1 = __importDefault(require("./modules/forms/forms.routes.js"));
+const extensions_routes_js_1 = __importDefault(require("./modules/extensions/extensions.routes.js"));
 exports.app = (0, express_1.default)();
 exports.server = http_1.default.createServer(exports.app);
 // Inicializar Socket.IO no mesmo servidor HTTP
@@ -44,6 +46,14 @@ if (!fs_1.default.existsSync(uploadsPath)) {
         console.warn(`Aviso ao criar diretório de uploads: ${err.message}`);
     }
 }
+const attachmentsPath = path_1.default.join(uploadsPath, 'attachments');
+if (!fs_1.default.existsSync(attachmentsPath)) {
+    try {
+        fs_1.default.mkdirSync(attachmentsPath, { recursive: true });
+    }
+    catch (e) { }
+}
+exports.app.use('/uploads/attachments', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
 exports.app.use('/uploads', express_1.default.static(uploadsPath));
 // Health check para monitoramento do Windows Server e PM2
 exports.app.get('/api/health', async (req, res) => {
@@ -59,7 +69,7 @@ exports.app.get('/api/health', async (req, res) => {
     }
     res.json({
         status: 'online',
-        app: 'Sistech Desk - Santa Casa de Pelotas',
+        app: 'SIC — Sistema Integrado de Chamados - Santa Casa de Pelotas',
         timestamp: new Date().toISOString(),
         uptime: Math.floor(process.uptime()),
         database: dbStatus,
@@ -79,9 +89,11 @@ exports.app.use('/api/notifications', notifications_routes_js_1.default);
 exports.app.use('/api/knowledge', knowledge_routes_js_1.default);
 exports.app.use('/api/audit', audit_routes_js_1.default);
 exports.app.use('/api/groups', groups_routes_js_1.default);
+exports.app.use('/api/forms', forms_routes_js_1.default);
+exports.app.use('/api/extensions', extensions_routes_js_1.default);
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 exports.app.use('/api', (req, res) => {
-    res.status(404).json({ error: 'Endpoint não encontrado na API do Sistech Desk' });
+    res.status(404).json({ error: 'Endpoint não encontrado na API do SIC' });
 });
 // Localização dos arquivos compilados do frontend (raiz/dist ou client/dist)
 const distPath = fs_1.default.existsSync(path_1.default.resolve(process.cwd(), 'dist', 'index.html'))

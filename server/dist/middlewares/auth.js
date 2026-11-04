@@ -11,10 +11,13 @@ const database_js_1 = require("../config/database.js");
 async function authMiddleware(req, res, next) {
     try {
         const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        let token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+        if (!token && typeof req.query.token === 'string') {
+            token = req.query.token;
+        }
+        if (!token) {
             return res.status(401).json({ error: 'Token de autenticação não fornecido' });
         }
-        const token = authHeader.split(' ')[1];
         const decoded = jsonwebtoken_1.default.verify(token, env_js_1.env.JWT_SECRET);
         const sql = `
       SELECT u.id, u.nome, u.re, u.login, u.email, u.setor_id, u.pode_atender, u.ativo, u.trocar_senha,
