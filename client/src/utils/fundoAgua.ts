@@ -13,8 +13,9 @@
  *   brilho        cor do reflexo das ondas em [r,g,b] 0–1 (padrão ciano)
  *   escala        resolução interna do canvas (padrão 0.75 — mais leve em PCs fracos)
  *
- * Se o navegador não tiver WebGL, ou o usuário preferir menos movimento,
- * a imagem fica parada como fundo do canvas e nada mais roda.
+ * Se o navegador não tiver WebGL, a imagem fica parada como fundo do canvas.
+ * Se o usuário preferir menos movimento, a ondulação contínua é desligada e
+ * o fundo só reage ao mouse.
  */
 
 export interface OpcoesFundoAgua {
@@ -108,17 +109,17 @@ interface Gota {
 export function iniciarFundoAgua(op: OpcoesFundoAgua): () => void {
   const canvas = op.canvas;
   const intensidade = op.intensidade ?? 1;
-  const ondulacao = op.ondulacao ?? 1;
   const brilho = op.brilho ?? [0.37, 0.9, 1.0];
   let escala = op.escala ?? 0.75;
+  // Com "reduzir movimento" ligado, o fundo não ondula sozinho: só reage ao mouse.
   const poucoMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ondulacao = poucoMovimento ? 0 : (op.ondulacao ?? 1);
 
   // reserva: se algo falhar, a imagem fica parada como fundo do canvas
   const fundoParado = `url("${op.imagem}") center / cover no-repeat`;
   canvas.style.background = fundoParado;
 
   const semEfeito = () => {};
-  if (poucoMovimento) return semEfeito;
 
   const gl = canvas.getContext('webgl', {
     antialias: false,

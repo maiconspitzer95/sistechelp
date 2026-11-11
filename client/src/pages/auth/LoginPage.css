@@ -2,7 +2,7 @@
    Tudo fica sob .sic-login para não vazar para o restante do sistema. */
 
 .sic-login {
-  --azul-noite: #020817;
+  --azul-noite: #01040e;
   --vidro: rgba(14, 32, 78, 0.52);
   --vidro-campo: rgba(8, 22, 58, 0.55);
   --borda-vidro: rgba(150, 195, 255, 0.22);
@@ -39,21 +39,19 @@
   display: block;
   z-index: 0;
 }
-.sic-login .sl-fundo-camadas { pointer-events: none; }
+.sic-login .sl-fundo-camadas { pointer-events: none; opacity: .55; }
+/* véu que escurece e limpa o fundo, deixando só um leve clarão atrás do cartão */
+.sic-login .sl-fundo-veu {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 46%, rgba(2, 8, 23, .30), rgba(2, 8, 23, .74) 70%, rgba(1, 4, 14, .90));
+}
 
 /* parallax: o JS atualiza --mx e --my (-1 a 1) */
 .sic-login .sl-camada-longe { transform: translate(calc(var(--mx, 0) * -10px), calc(var(--my, 0) * -8px)); }
-.sic-login .sl-camada-perto { transform: translate(calc(var(--mx, 0) * -26px), calc(var(--my, 0) * -18px)); }
-
-/* ícones de vidro flutuando */
-.sic-login .sl-flutua { animation: sl-flutuar 9s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-.sic-login .sl-f2 { animation-duration: 11s; animation-delay: -3s; }
-.sic-login .sl-f3 { animation-duration: 10s; animation-delay: -6s; }
-.sic-login .sl-f4 { animation-duration: 12s; animation-delay: -2s; }
-@keyframes sl-flutuar {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-16px) rotate(2deg); }
-}
 
 /* luz correndo pelas trilhas de circuito */
 .sic-login .sl-pulso { stroke-dasharray: 70 1000; stroke-dashoffset: 70; opacity: .9; animation: sl-correr 6s linear infinite; }
@@ -78,13 +76,11 @@
   100% { opacity: 0; transform: translate(var(--deriva, 0px), -420px); }
 }
 
-/* ===== Conjunto cartão + Chip ===== */
+/* ===== Cartão de vidro: formulário à esquerda, Chip à direita ===== */
 .sic-login .sl-conjunto {
   position: relative;
   z-index: 1;
-  width: min(100%, 360px);
-  margin-top: 20px;
-  translate: -130px 0; /* centraliza o conjunto cartão + Chip */
+  width: min(100%, 640px);
   animation: sl-subir .7s cubic-bezier(.2, .8, .2, 1) both;
 }
 @keyframes sl-subir {
@@ -92,68 +88,13 @@
   to { opacity: 1; transform: none; }
 }
 
-/* Chip escorado na lateral direita do cartão */
-.sic-login .sl-chip-escorado {
-  position: absolute;
-  z-index: 2;
-  left: calc(100% - 46px);
-  bottom: 38px;
-  height: min(640px, 78vh);
-  width: auto;
-  max-width: none; /* o preflight do Tailwind limitaria à largura do cartão */
-  pointer-events: none;
-  user-select: none;
-  filter: drop-shadow(-10px 18px 22px rgba(0, 6, 28, .55)) drop-shadow(0 0 30px rgba(94, 231, 255, .12));
-}
-/* sombra de contato no chão */
-.sic-login .sl-conjunto::after {
-  content: "";
-  position: absolute;
-  left: calc(100% + 10px);
-  bottom: 30px;
-  width: 230px;
-  height: 26px;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(0, 4, 20, .6), transparent);
-  pointer-events: none;
-}
-
-/* Em telas estreitas, o Chip vira avatar no topo do cartão */
-.sic-login .sl-mascote {
-  display: none;
-  position: absolute;
-  left: 50%;
-  top: 0;
-  transform: translate(-50%, -62%);
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  padding: 6px;
-  background: linear-gradient(160deg, rgba(190, 225, 255, .55), rgba(60, 120, 230, .25));
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, .18) inset,
-    0 18px 40px rgba(0, 10, 40, .55),
-    0 0 46px rgba(94, 231, 255, .28);
-  z-index: 2;
-}
-.sic-login .sl-mascote img { width: 100%; height: 100%; border-radius: 50%; display: block; }
-.sic-login .sl-online {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #22c55e;
-  border: 3px solid #0d2557;
-  box-shadow: 0 0 10px rgba(34, 197, 94, .8);
-}
-
 .sic-login .sl-cartao {
   position: relative;
   z-index: 1;
-  padding: 34px 28px 26px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
   border-radius: 22px;
+  overflow: hidden;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, 0) 38%),
     var(--vidro);
@@ -165,7 +106,114 @@
     0 -1px 0 rgba(0, 0, 0, .25) inset,
     0 30px 70px rgba(0, 6, 28, .6),
     0 0 0 6px rgba(120, 170, 255, .05);
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+.sic-login .sl-cartao:hover {
+  border-color: rgba(170, 215, 255, .38);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .28) inset,
+    0 -1px 0 rgba(0, 0, 0, .25) inset,
+    0 34px 80px rgba(0, 6, 28, .65),
+    0 0 0 6px rgba(120, 170, 255, .07),
+    0 0 44px rgba(94, 231, 255, .10);
+}
+/* Vidro líquido: brilho especular que acompanha o mouse (o JS atualiza --gx e --gy) */
+.sic-login .sl-cartao::before,
+.sic-login .sl-cartao::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s ease;
+}
+.sic-login .sl-cartao::before {
+  z-index: 0;
+  background:
+    radial-gradient(150px circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, .24), transparent 70%),
+    radial-gradient(380px circle at var(--gx, 50%) var(--gy, 50%), rgba(94, 231, 255, .22), transparent 65%);
+}
+/* a borda do vidro acende perto do ponteiro */
+.sic-login .sl-cartao::after {
+  z-index: 3;
+  padding: 1.5px;
+  background: radial-gradient(300px circle at var(--gx, 50%) var(--gy, 50%), rgba(190, 240, 255, .95), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.sic-login .sl-cartao:hover::before,
+.sic-login .sl-cartao:hover::after { opacity: 1; }
+
+.sic-login .sl-cartao-form {
+  position: relative;
+  z-index: 1;
+  padding: 32px 28px 26px;
   text-align: center;
+}
+
+/* Chip de corpo inteiro, menor, dentro do cartão */
+.sic-login .sl-cartao-chip {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 24px 12px 26px 0;
+  border-left: 1px solid rgba(150, 195, 255, .12);
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 58%, rgba(94, 231, 255, .13), transparent 70%),
+    linear-gradient(180deg, rgba(4, 14, 40, .10), rgba(4, 14, 40, .38));
+}
+.sic-login .sl-cartao-chip img {
+  position: relative;
+  z-index: 1;
+  height: 372px;
+  width: auto;
+  max-width: none; /* o preflight do Tailwind limitaria à largura da coluna */
+  user-select: none;
+  filter: drop-shadow(-6px 12px 16px rgba(0, 6, 28, .55)) drop-shadow(0 0 24px rgba(94, 231, 255, .14));
+}
+/* sombra de contato no chão */
+.sic-login .sl-cartao-chip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  width: 170px;
+  height: 20px;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 4, 20, .65), transparent);
+}
+
+/* Em telas estreitas, o Chip vira um avatar pequeno no topo do cartão */
+.sic-login .sl-mascote {
+  display: none;
+  position: relative;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  padding: 4px;
+  background: linear-gradient(160deg, rgba(190, 225, 255, .55), rgba(60, 120, 230, .25));
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, .18) inset,
+    0 10px 24px rgba(0, 10, 40, .5),
+    0 0 30px rgba(94, 231, 255, .25);
+}
+.sic-login .sl-mascote img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.sic-login .sl-online {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 2px solid #0d2557;
+  box-shadow: 0 0 8px rgba(34, 197, 94, .8);
 }
 
 .sic-login .sl-logo { width: 170px; height: auto; display: block; margin: 0 auto 14px; }
@@ -323,17 +371,17 @@
 .sic-login .sl-rodape strong { color: rgba(230, 238, 255, .9); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sic-login .sl-flutua, .sic-login .sl-pulso, .sic-login .sl-particula, .sic-login .sl-conjunto { animation: none; }
+  .sic-login .sl-pulso, .sic-login .sl-particula, .sic-login .sl-conjunto { animation: none; }
   .sic-login .sl-pulso, .sic-login .sl-particula { display: none; }
-  .sic-login .sl-camada-longe, .sic-login .sl-camada-perto { transform: none; }
+  .sic-login .sl-camada-longe { transform: none; }
 }
-@media (max-width: 1000px), (max-height: 620px) {
-  .sic-login .sl-chip-escorado, .sic-login .sl-conjunto::after { display: none; }
+@media (max-width: 700px) {
+  .sic-login .sl-conjunto { width: min(100%, 380px); }
+  .sic-login .sl-cartao { grid-template-columns: minmax(0, 1fr); }
+  .sic-login .sl-cartao-chip { display: none; }
   .sic-login .sl-mascote { display: block; }
-  .sic-login .sl-conjunto { margin-top: 86px; translate: none; }
-  .sic-login .sl-cartao { padding-top: 82px; }
 }
 @media (max-width: 420px) {
-  .sic-login .sl-cartao { padding: 70px 20px 22px; }
+  .sic-login .sl-cartao-form { padding: 26px 20px 22px; }
   .sic-login .sl-titulo { font-size: 1.55rem; }
 }

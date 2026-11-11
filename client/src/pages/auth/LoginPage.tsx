@@ -65,7 +65,7 @@ const TRILHAS = [
   'M1920 880 H1780 L1730 830 H1640',
 ];
 
-/** Camada SVG do fundo: trilhas de circuito, partículas e ícones de vidro de T.I. */
+/** Camada SVG do fundo: luz nas trilhas de circuito e partículas. */
 const FundoCamadas: React.FC = () => (
   <svg
     className="sl-fundo-camadas"
@@ -74,10 +74,6 @@ const FundoCamadas: React.FC = () => (
     aria-hidden="true"
   >
     <defs>
-      <linearGradient id="sl-tile-fill" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#7cc4ff" stopOpacity=".16" />
-        <stop offset="1" stopColor="#1d4ed8" stopOpacity=".04" />
-      </linearGradient>
       <filter id="sl-glow" x="-20%" y="-20%" width="140%" height="140%">
         <feGaussianBlur stdDeviation="6" result="b" />
         <feMerge>
@@ -94,7 +90,7 @@ const FundoCamadas: React.FC = () => (
         ))}
       </g>
       <g fill="#9fe9ff">
-        {PARTICULAS.map(([cx, cy, r, atraso, dur, deriva], i) => (
+        {PARTICULAS.filter((_, i) => i % 2 === 0).map(([cx, cy, r, atraso, dur, deriva], i) => (
           <circle
             key={i}
             className="sl-particula"
@@ -107,52 +103,6 @@ const FundoCamadas: React.FC = () => (
       </g>
     </g>
 
-    <g className="sl-camada-perto">
-      {/* monitor */}
-      <g className="sl-flutua">
-        <g transform="translate(1640 70) rotate(-8)">
-          <rect width="150" height="120" rx="26" fill="url(#sl-tile-fill)" stroke="#9cd2ff" strokeOpacity=".35" strokeWidth="1.5" />
-          <g fill="none" stroke="#bfe6ff" strokeOpacity=".75" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" filter="url(#sl-glow)">
-            <rect x="40" y="30" width="70" height="46" rx="6" />
-            <path d="M75 76 v14 M58 92 h34" />
-          </g>
-        </g>
-      </g>
-      {/* headset */}
-      <g className="sl-flutua sl-f2">
-        <g transform="translate(1700 600) rotate(10)">
-          <rect width="130" height="110" rx="24" fill="url(#sl-tile-fill)" stroke="#9cd2ff" strokeOpacity=".3" strokeWidth="1.5" />
-          <g fill="none" stroke="#bfe6ff" strokeOpacity=".7" strokeWidth="5" strokeLinecap="round" filter="url(#sl-glow)">
-            <path d="M38 66 v-10 a27 27 0 0 1 54 0 v10" />
-            <rect x="32" y="60" width="12" height="22" rx="5" />
-            <rect x="86" y="60" width="12" height="22" rx="5" />
-            <path d="M92 82 q0 12 -18 12" />
-          </g>
-        </g>
-      </g>
-      {/* Wi-Fi */}
-      <g className="sl-flutua sl-f3">
-        <g transform="translate(120 700) rotate(-12)">
-          <rect width="130" height="110" rx="24" fill="url(#sl-tile-fill)" stroke="#9cd2ff" strokeOpacity=".3" strokeWidth="1.5" />
-          <g fill="none" stroke="#bfe6ff" strokeOpacity=".7" strokeWidth="5" strokeLinecap="round" filter="url(#sl-glow)">
-            <path d="M33 48 a46 46 0 0 1 64 0" />
-            <path d="M44 61 a30 30 0 0 1 42 0" />
-            <path d="M55 74 a14 14 0 0 1 20 0" />
-          </g>
-          <circle cx="65" cy="86" r="5" fill="#bfe6ff" fillOpacity=".8" />
-        </g>
-      </g>
-      {/* engrenagem */}
-      <g className="sl-flutua sl-f4">
-        <g transform="translate(70 60) rotate(6)" opacity=".75">
-          <rect width="110" height="96" rx="22" fill="url(#sl-tile-fill)" stroke="#9cd2ff" strokeOpacity=".28" strokeWidth="1.5" />
-          <g fill="none" stroke="#bfe6ff" strokeOpacity=".7" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" transform="translate(31 24) scale(2)">
-            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-            <circle cx="12" cy="12" r="3" />
-          </g>
-        </g>
-      </g>
-    </g>
   </svg>
 );
 
@@ -171,6 +121,7 @@ export const LoginPage: React.FC = () => {
 
   const raizRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cartaoRef = useRef<HTMLElement>(null);
   const usuarioRef = useRef<HTMLInputElement>(null);
   const senhaRef = useRef<HTMLInputElement>(null);
 
@@ -182,19 +133,30 @@ export const LoginPage: React.FC = () => {
   // Efeito de água (WebGL) no fundo
   useEffect(() => {
     if (!canvasRef.current) return;
-    return iniciarFundoAgua({ canvas: canvasRef.current, imagem: fundoBase });
+    return iniciarFundoAgua({ canvas: canvasRef.current, imagem: fundoBase, intensidade: 1.5 });
   }, []);
 
-  // Parallax suave das camadas, seguindo o ponteiro
+  // Ponteiro: brilho de vidro que acompanha o mouse no cartão + parallax suave do fundo
   useEffect(() => {
     const raiz = raizRef.current;
-    if (!raiz || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cartao = cartaoRef.current;
+    if (!raiz || !cartao) return;
+    const comParallax = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    const ponteiro = { x: 0, y: 0 };
     const alvo = { x: 0, y: 0 };
     const atual = { x: 0, y: 0 };
     let quadro = 0;
 
     const passo = () => {
+      const r = cartao.getBoundingClientRect();
+      cartao.style.setProperty('--gx', `${(ponteiro.x - r.left).toFixed(1)}px`);
+      cartao.style.setProperty('--gy', `${(ponteiro.y - r.top).toFixed(1)}px`);
+
+      if (!comParallax) {
+        quadro = 0;
+        return;
+      }
       atual.x += (alvo.x - atual.x) * 0.06;
       atual.y += (alvo.y - atual.y) * 0.06;
       raiz.style.setProperty('--mx', atual.x.toFixed(3));
@@ -204,6 +166,8 @@ export const LoginPage: React.FC = () => {
       quadro = parado ? 0 : requestAnimationFrame(passo);
     };
     const aoMover = (e: PointerEvent) => {
+      ponteiro.x = e.clientX;
+      ponteiro.y = e.clientY;
       alvo.x = (e.clientX / window.innerWidth) * 2 - 1;
       alvo.y = (e.clientY / window.innerHeight) * 2 - 1;
       if (!quadro) quadro = requestAnimationFrame(passo);
@@ -246,16 +210,16 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="sic-login" ref={raizRef}>
       <canvas className="sl-fundo-agua" ref={canvasRef} aria-hidden="true" />
+      <div className="sl-fundo-veu" aria-hidden="true" />
       <FundoCamadas />
 
       <main className="sl-conjunto">
-        <img className="sl-chip-escorado" src={chipCorpo} alt="" />
-        <div className="sl-mascote" aria-hidden="true">
-          <img src={chipAvatar} alt="" />
-          <span className="sl-online" />
-        </div>
-
-        <section className="sl-cartao" aria-labelledby="sl-titulo">
+        <section className="sl-cartao" ref={cartaoRef} aria-labelledby="sl-titulo">
+          <div className="sl-cartao-form">
+          <div className="sl-mascote" aria-hidden="true">
+            <img src={chipAvatar} alt="" />
+            <span className="sl-online" />
+          </div>
           <img className="sl-logo" src={logoSantaCasa} alt="Santa Casa de Pelotas" />
           <h1 className="sl-titulo" id="sl-titulo">SIC</h1>
           <p className="sl-nome-sistema">Sistema Integrado de Chamados</p>
@@ -337,6 +301,11 @@ export const LoginPage: React.FC = () => {
               {mensagem && <p className={`sl-mensagem${error ? '' : ' sl-info'}`}>{mensagem}</p>}
             </div>
           </form>
+          </div>
+
+          <div className="sl-cartao-chip" aria-hidden="true">
+            <img src={chipCorpo} alt="" />
+          </div>
         </section>
 
         <p className="sl-rodape">
