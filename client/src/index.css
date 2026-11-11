@@ -6,6 +6,20 @@
   body {
     @apply bg-slate-50 text-slate-800 antialiased font-sans;
   }
+
+  /* Área logada sobre fundo escuro: o texto sem cor própria fica claro... */
+  .sic-app-bg main {
+    color: #eef4ff;
+  }
+  /* ...e volta ao escuro dentro de superfícies claras (cartões brancos, caixas -50/-100, modais) */
+  :where(.sic-app-bg main) :where([class^="bg-white"], [class*=" bg-white"]):where(:not([class*="bg-white/1"], [class*="bg-white/2"], [class*="bg-white/3"])),
+  :where(.sic-app-bg main) :where([class^="bg-"], [class*=" bg-"]):where([class*="-50 "], [class$="-50"], [class*="-100 "], [class$="-100"]) {
+    color: #1e293b;
+  }
+  /* botões e campos não herdam o texto claro quando estão sobre superfície clara */
+  :where(.sic-app-bg main) :is(button, a, input, select, textarea):where([class^="bg-white"], [class*=" bg-white"], [class*="-50 "], [class$="-50"], [class*="-100 "], [class$="-100"]) {
+    color: #1e293b;
+  }
 }
 
 /* Custom scrollbar */
@@ -30,7 +44,7 @@
 /* =========================================================================
    Fundos institucionais do SIC (mesma lógica do SIO)
    - Login: Chip + logotipo Santa Casa; o cartão de login fica no centro.
-   - Logado: fundo claro com o Chip à direita; menus/cartões ficam por cima.
+   - Logado: fundo azul-noite com o Chip bem discreto à direita; menus/cartões ficam por cima.
    ========================================================================= */
 .sic-login-page {
   background:
@@ -41,28 +55,29 @@
 
 .sic-app-bg {
   background:
-    linear-gradient(90deg, rgba(238, 244, 252, 0.45) 0%, rgba(238, 244, 252, 0) 55%),
+    radial-gradient(ellipse 70% 60% at 45% 40%, rgba(3, 12, 34, 0.72), rgba(2, 8, 23, 0.90) 75%, rgba(1, 4, 14, 0.96)),
     url("./assets/app-bg.jpg") right bottom / cover no-repeat,
-    #dce8f7;
+    #020817;
 }
 
 /* =========================================================================
-   Vidro fosco (estilo Liquid Glass, igual ao SIO)
-   Conteúdo legível + fundo refletido/desfocado por trás.
+   Vidro fosco escuro (estilo Liquid Glass)
+   Conteúdo claro e legível + fundo desfocado por trás.
    ========================================================================= */
 .sic-glass {
   position: relative;
   isolation: isolate;
-  background: linear-gradient(140deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.38) 50%, rgba(255, 255, 255, 0.5) 100%);
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.75);
+  color: #eef4ff;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 40%),
+    rgba(12, 28, 70, 0.58);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid rgba(150, 195, 255, 0.20);
   box-shadow:
-    0 10px 30px rgba(16, 43, 76, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.3),
-    inset 3px 0 3px -2px rgba(255, 150, 150, 0.25),
-    inset -3px 0 3px -2px rgba(120, 190, 255, 0.35);
+    0 18px 44px rgba(0, 6, 28, 0.50),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
 }
 /* Reflexo diagonal fixo, como luz batendo no vidro */
 .sic-glass::before {
@@ -72,7 +87,7 @@
   border-radius: inherit;
   pointer-events: none;
   z-index: -1;
-  background: linear-gradient(120deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.18) 100%);
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 36%, rgba(255, 255, 255, 0) 72%, rgba(120, 190, 255, 0.06) 100%);
 }
 /* Brilho especular que segue o mouse */
 .sic-glass-interactive::after {
@@ -83,20 +98,60 @@
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.25s ease;
-  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.55), transparent 60%);
+  background:
+    radial-gradient(120px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.20), transparent 70%),
+    radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(94, 231, 255, 0.20), transparent 65%);
 }
 .sic-glass-interactive {
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
 }
 .sic-glass-interactive:hover {
   transform: translateY(-3px);
-  background: linear-gradient(140deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.46) 50%, rgba(255, 255, 255, 0.6) 100%);
+  border-color: rgba(170, 220, 255, 0.45);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 40%),
+    rgba(16, 36, 88, 0.66);
   box-shadow:
-    0 18px 40px rgba(16, 43, 76, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 0 0 1px rgba(147, 197, 253, 0.55);
+    0 24px 54px rgba(0, 6, 28, 0.60),
+    0 0 34px rgba(94, 231, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 .sic-glass-interactive:hover::after { opacity: 1; }
+
+/* Dentro do vidro escuro: divisórias, cabeçalho de tabela e linhas em tons translúcidos */
+.sic-glass [class*="border-white/"],
+.sic-glass .border-slate-100,
+.sic-glass .border-slate-200,
+.sic-glass [class*="divide-slate"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(150, 195, 255, 0.14);
+}
+.sic-glass [class^="bg-white/"],
+.sic-glass [class*=" bg-white/"] {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #b6c7e6;
+}
+.sic-glass tbody tr:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Textos com cor escura do Tailwind que ficam direto sobre o fundo ou sobre o vidro
+   (fora de qualquer superfície com cor própria) passam para tons claros. */
+.sic-app-bg main :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800, .text-gray-700, .text-navy-900):not(input, select, textarea, [class^="bg-"], [class*=" bg-"], main :is([class^="bg-"], [class*=" bg-"]) *) {
+  color: #eef4ff;
+}
+.sic-app-bg main :is(.text-slate-600, .text-slate-500, .text-gray-600, .text-gray-500):not(input, select, textarea, [class^="bg-"], [class*=" bg-"], main :is([class^="bg-"], [class*=" bg-"]) *) {
+  color: #b6c7e6;
+}
+.sic-app-bg main :is(.text-slate-400, .text-gray-400):not(input, select, textarea, [class^="bg-"], [class*=" bg-"], main :is([class^="bg-"], [class*=" bg-"]) *) {
+  color: #8ea3c9;
+}
+.sic-app-bg main :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-brand-blue):not(input, select, textarea, [class^="bg-"], [class*=" bg-"], main :is([class^="bg-"], [class*=" bg-"]) *) {
+  color: #8fd3ff;
+}
+.sic-app-bg main :is(.hover\:text-blue-700, .hover\:text-blue-800, .hover\:text-blue-900):hover:not(input, select, textarea, [class^="bg-"], [class*=" bg-"], main :is([class^="bg-"], [class*=" bg-"]) *),
+.sic-app-bg main .group:hover :is(.group-hover\:text-blue-700, .group-hover\:text-blue-800, .group-hover\:text-blue-900):not(input, select, textarea, [class^="bg-"], [class*=" bg-"], main :is([class^="bg-"], [class*=" bg-"]) *) {
+  color: #c9ecff;
+}
 
 /* Login: vidro sobre o fundo azul escuro, um pouco mais opaco para manter a leitura */
 .sic-glass-login {
@@ -127,5 +182,5 @@
 }
 /* Navegadores sem backdrop-filter: vidro mais opaco */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .sic-glass { background: rgba(255, 255, 255, 0.92); }
+  .sic-glass { background: rgba(10, 24, 60, 0.94); }
 }

@@ -32,19 +32,19 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <header className="h-16 bg-white/80 backdrop-blur-md border-b border-white/70 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-sm">
+    <header className="h-16 bg-[#06122e]/70 backdrop-blur-xl border-b border-white/10 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-lg shadow-black/20">
       {/* Esquerda: Identificação Institucional Clicável (Retorna ao Portal Principal) */}
       <button
         type="button"
         onClick={() => navigate('/collaborator')}
-        className="flex items-center space-x-3 text-left focus:outline-none rounded-lg p-1 hover:bg-slate-50 transition cursor-pointer group"
+        className="flex items-center space-x-3 text-left focus:outline-none rounded-lg p-1 hover:bg-white/10 transition cursor-pointer group"
         title="Ir para o Portal Principal"
       >
         <div className="flex flex-col">
-          <span className="text-xs font-semibold uppercase tracking-wider text-blue-700 group-hover:text-blue-800 transition">
+          <span className="text-xs font-semibold uppercase tracking-wider text-cyan-300 group-hover:text-cyan-200 transition">
             Santa Casa de Pelotas
           </span>
-          <span className="text-sm font-bold text-slate-800 group-hover:text-blue-900 transition">
+          <span className="text-sm font-bold text-white group-hover:text-cyan-100 transition">
             SIC — Sistema Integrado de Chamados
           </span>
         </div>
@@ -56,7 +56,7 @@ export const Navbar: React.FC = () => {
         <div className="relative">
           <button
             onClick={() => setShowNotifDropdown(!showNotifDropdown)}
-            className="p-2 text-slate-600 hover:text-blue-700 hover:bg-slate-100 rounded-full relative transition cursor-pointer"
+            className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-full relative transition cursor-pointer"
             title="Notificações do sistema"
           >
             <Bell className="w-5 h-5" />
@@ -108,21 +108,21 @@ export const Navbar: React.FC = () => {
         </div>
 
         {/* Perfil do Usuário */}
-        <div className="flex items-center space-x-3 pl-2 border-l border-slate-200">
-          <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-xs border border-blue-200">
+        <div className="flex items-center space-x-3 pl-2 border-l border-white/15">
+          <div className="w-8 h-8 rounded-full bg-blue-500/25 text-cyan-100 font-bold flex items-center justify-center text-xs border border-cyan-300/30">
             {user?.nome ? user.nome.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
           </div>
           <div className="hidden sm:flex flex-col text-left">
-            <span className="text-xs font-bold text-slate-800 leading-tight">
+            <span className="text-xs font-bold text-white leading-tight">
               {user?.nome}
             </span>
-            <span className="text-[10px] text-slate-500">
+            <span className="text-[10px] text-slate-300">
               {user?.perfil_nome} • {user?.setor_sigla || 'Santa Casa'}
             </span>
           </div>
           <button
             onClick={logout}
-            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+            className="p-1.5 text-slate-300 hover:text-red-300 hover:bg-red-500/15 rounded-lg transition cursor-pointer"
             title="Sair do sistema"
           >
             <LogOut className="w-4 h-4" />

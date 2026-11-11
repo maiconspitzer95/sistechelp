@@ -23,7 +23,7 @@ export const AppLayout: React.FC = () => {
           <div className="w-full">
             <Outlet />
           </div>
-          <footer className="mt-12 pt-4 border-t border-white/60 text-center text-xs text-slate-500">
+          <footer className="mt-12 pt-4 border-t border-white/10 text-center text-xs text-slate-400">
             SIC — Sistema Integrado de Chamados | Santa Casa de Pelotas
           </footer>
         </main>
