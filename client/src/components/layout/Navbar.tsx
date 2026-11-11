@@ -32,18 +32,23 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-30 shadow-sm">
-      {/* Esquerda: Identificação Institucional */}
-      <div className="flex items-center space-x-3">
+    <header className="h-16 bg-white/80 backdrop-blur-md border-b border-white/70 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-sm">
+      {/* Esquerda: Identificação Institucional Clicável (Retorna ao Portal Principal) */}
+      <button
+        type="button"
+        onClick={() => navigate('/collaborator')}
+        className="flex items-center space-x-3 text-left focus:outline-none rounded-lg p-1 hover:bg-slate-50 transition cursor-pointer group"
+        title="Ir para o Portal Principal"
+      >
         <div className="flex flex-col">
-          <span className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+          <span className="text-xs font-semibold uppercase tracking-wider text-blue-700 group-hover:text-blue-800 transition">
             Santa Casa de Pelotas
           </span>
-          <span className="text-sm font-bold text-slate-800">
+          <span className="text-sm font-bold text-slate-800 group-hover:text-blue-900 transition">
             SIC — Sistema Integrado de Chamados
           </span>
         </div>
-      </div>
+      </button>
 
       {/* Direita: Notificações e Usuário */}
       <div className="flex items-center space-x-4">

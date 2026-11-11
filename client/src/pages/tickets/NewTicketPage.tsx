@@ -392,10 +392,13 @@ export const NewTicketPage: React.FC = () => {
       {/* Botão Voltar e Cabeçalho */}
       <div className="flex items-center space-x-3">
         <button
-          onClick={() => navigate(-1)}
-          className="p-2 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition text-slate-600"
+          type="button"
+          onClick={() => navigate('/collaborator')}
+          className="inline-flex items-center space-x-1.5 p-2 px-3 bg-white border border-slate-200 hover:bg-slate-50 hover:text-blue-700 rounded-xl transition text-slate-600 text-xs font-semibold shadow-2xs group cursor-pointer"
+          title="Voltar ao Portal Principal"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+          <span>Portal Principal</span>
         </button>
         <div>
           <h1 className="text-xl font-bold text-slate-800">Abrir Novo Chamado</h1>

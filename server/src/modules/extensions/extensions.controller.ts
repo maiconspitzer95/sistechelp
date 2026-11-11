@@ -499,15 +499,39 @@ export async function getImportHistory(req: AuthRequest, res: Response) {
   }
 }
 
-// 9. FUNÇÃO DE CONSULTA INTELIGENTE DE RAMAIS USADA PELO CHIP
+// 9. FUNÇÃO DE LIMPEZA E FORMATAÇÃO AMIGÁVEL DE NOMES DE SETOR
+export function cleanSectorName(raw: string): string {
+  if (!raw) return '';
+  let s = raw.trim();
+
+  // Substituição de abreviações técnicas da lista para visual limpo
+  s = s.replace(/marc\.?\s*exames(\s*conv\/?\s*part)?/gi, 'Marcação de Exames');
+  s = s.replace(/\bconv\/?\s*part\b/gi, 'Convênios / Particular');
+  s = s.replace(/\bP\.?\s*Enf(\.?|ermagem)\b/gi, 'Posto de Enfermagem');
+  s = s.replace(/\bMarc\.?\s*Cirurgia\b/gi, 'Marcação de Cirurgia');
+  s = s.replace(/\bMéd\.?\s*Enf\b/gi, 'Médicos / Enfermagem');
+  s = s.replace(/\bSup\.?\s*Enf\b/gi, 'Supervisão de Enfermagem');
+  s = s.replace(/\bServiço de Educação de Enf\.?\b/gi, 'Serviço de Educação de Enfermagem');
+  s = s.replace(/\bLab\.?\s+Análises/gi, 'Laboratório de Análises');
+  s = s.replace(/\bLaboratório Anatomia Pat\.?\b/gi, 'Laboratório de Anatomia Patológica');
+  s = s.replace(/\bLog\.?\s*Suprimentos\b/gi, 'Logística e Suprimentos');
+  s = s.replace(/\bCoord\.?\s*/gi, 'Coordenação ');
+  s = s.replace(/Contas Médicas - Conv\.?/gi, 'Contas Médicas - Convênios');
+  s = s.replace(/T\.I\s*\(CPD\)/gi, 'TI (CPD)');
+  s = s.replace(/[\.\s]+$/, '').trim();
+
+  return s;
+}
+
+// 10. FUNÇÃO DE CONSULTA INTELIGENTE DE RAMAIS USADA PELO CHIP
 export async function searchRamalForChip(question: string): Promise<{ reply: string; suggestions?: string[] } | null> {
   const qNorm = normalizeText(question);
 
-  // Verificar se há intenção de ramal ou contato
+  // Verificar se há intenção explícita de ramal ou contato
   const isRamalIntent =
     /\b(ramal|ramais|telefone|telefones|ligar|contato|contatar|falar com|numero|número)\b/i.test(question);
 
-  // Se não houver palavras de intenção, verificar se a pergunta em si coincide com algum setor conhecido
+  // Termo limpo de busca
   let term = qNorm
     .replace(/\b(qual|quais|o|os|a|as|de|do|da|dos|das|para|por|favor|me|passa|informe|diga|sabe|dizer|numero|setor|unidade|setores|interno|internos)\b/gi, ' ')
     .replace(/\b(ramal|ramais|telefone|telefones|ligar|contato|contatar)\b/gi, ' ')
@@ -543,10 +567,24 @@ export async function searchRamalForChip(question: string): Promise<{ reply: str
 
   if (all.length === 0) return null;
 
-  // 1. Correspondência exata do setor
-  const exactMatches = all.filter((r) => normalizeText(r.setor) === term);
+  // Detectar se a mensagem é a seleção direta de um setor (ex: clique no botão de sugestão ou envio do nome exato)
+  const isDirectSelection =
+    !isRamalIntent &&
+    all.some((r) => {
+      const rawNorm = normalizeText(r.setor);
+      const cleanNorm = normalizeText(cleanSectorName(r.setor));
+      return qNorm === rawNorm || qNorm === cleanNorm || term === rawNorm || term === cleanNorm;
+    });
+
+  // 1. Correspondência exata do setor (pelo nome original ou pelo nome limpo)
+  const exactMatches = all.filter((r) => {
+    const rawNorm = normalizeText(r.setor);
+    const cleanNorm = normalizeText(cleanSectorName(r.setor));
+    return rawNorm === term || cleanNorm === term || rawNorm === qNorm || cleanNorm === qNorm;
+  });
+
   if (exactMatches.length > 0) {
-    return formatResponse(exactMatches);
+    return formatResponse(exactMatches, isDirectSelection);
   }
 
   // 2. Se não foi intenção explícita nem correspondência exata, verificar se term é muito vago
@@ -558,36 +596,41 @@ export async function searchRamalForChip(question: string): Promise<{ reply: str
   const words = term.split(' ').filter((w) => w.length > 1);
   const matched = all.filter((r) => {
     const sNorm = normalizeText(r.setor);
-    if (sNorm.includes(term)) return true;
-    return words.length > 0 && words.every((w) => sNorm.includes(w));
+    const cleanNorm = normalizeText(cleanSectorName(r.setor));
+    if (sNorm.includes(term) || cleanNorm.includes(term)) return true;
+    return (
+      words.length > 0 &&
+      (words.every((w) => sNorm.includes(w)) || words.every((w) => cleanNorm.includes(w)))
+    );
   });
 
   if (matched.length > 0) {
-    return handleCandidates(matched);
+    return handleCandidates(matched, isDirectSelection);
   }
 
   // 4. Correspondência parcial para termos relevantes (>= 4 letras)
   const partial = all.filter((r) => {
     const sNorm = normalizeText(r.setor);
-    return words.some((w) => w.length >= 4 && sNorm.includes(w));
+    const cleanNorm = normalizeText(cleanSectorName(r.setor));
+    return words.some((w) => w.length >= 4 && (sNorm.includes(w) || cleanNorm.includes(w)));
   });
 
   if (partial.length > 0) {
-    return handleCandidates(partial);
+    return handleCandidates(partial, isDirectSelection);
   }
 
   // 5. Se o usuário explicitamente pediu um ramal e não encontramos:
   if (isRamalIntent) {
     return {
-      reply: 'Não encontrei esse setor na lista de ramais disponível. Você pode tentar outro nome ou consultar a equipe responsável pela atualização da lista.',
-      suggestions: ['T.I (CPD)', 'Manutenção', 'Farmácia', 'Telefonista'],
+      reply: 'Não encontrei esse setor na lista de ramais disponível. Você pode tentar outro nome.',
+      suggestions: ['TI (CPD)', 'Manutenção', 'Farmácia', 'Telefonista'],
     };
   }
 
   return null;
 }
 
-function handleCandidates(candidates: any[]) {
+function handleCandidates(candidates: any[], isDirectSelection: boolean) {
   // Agrupar por nome do setor
   const groups = new Map<string, any[]>();
   for (const c of candidates) {
@@ -601,42 +644,48 @@ function handleCandidates(candidates: any[]) {
   if (groups.size === 1) {
     const firstEntry = groups.entries().next().value;
     if (firstEntry) {
-      const [setor, items] = firstEntry;
-      return formatResponse(items);
+      const [, items] = firstEntry;
+      return formatResponse(items, isDirectSelection);
     }
   }
 
-  // Se houver mais de um setor diferente (ambiguidade)
+  // Se houver mais de um setor diferente (múltiplos resultados)
   const sectorNames = Array.from(groups.keys());
-  if (sectorNames.length <= 4) {
-    const formattedSectors = sectorNames.join(' ou a ');
-    return {
-      reply: `Encontrei mais de uma opção. Você procura a ${formattedSectors}?`,
-      suggestions: sectorNames,
-    };
-  } else {
-    const firstFew = sectorNames.slice(0, 3).join(', ');
-    return {
-      reply: `Encontrei vários setores correspondentes (${firstFew}...). Por favor, especifique qual setor você deseja:`,
-      suggestions: sectorNames.slice(0, 5),
-    };
-  }
+  const cleanedNames = Array.from(new Set(sectorNames.map(cleanSectorName)));
+
+  return {
+    reply: 'Encontrei mais de um setor com esse nome. Qual deles você procura?',
+    suggestions: cleanedNames.slice(0, 6),
+  };
 }
 
-function formatResponse(items: any[]) {
+function formatResponse(items: any[], isDirectSelection: boolean) {
   const setor = items[0].setor;
+  const cleanedSetor = cleanSectorName(setor);
+
   if (items.length === 1) {
-    const desc = items[0].descricao ? ` (${items[0].descricao})` : '';
+    const ramalNum = items[0].ramal;
+    if (isDirectSelection) {
+      return {
+        reply: `O ramal do setor selecionado é **${ramalNum}**.`,
+        suggestions: ['Outro ramal', 'Consultar meus chamados', 'Abrir um chamado'],
+      };
+    }
     return {
-      reply: `Encontrei! O ramal do setor **${setor}**${desc} é **${items[0].ramal}**, conforme a lista interna de ramais da Santa Casa.`,
+      reply: `O ramal do ${cleanedSetor} é **${ramalNum}**.`,
       suggestions: ['Outro ramal', 'Consultar meus chamados', 'Abrir um chamado'],
     };
   } else {
-    const ramaisList = items
-      .map((i) => `• Ramal **${i.ramal}**${i.descricao ? ` — ${i.descricao}` : ''}`)
-      .join('\n');
+    // Múltiplos ramais para o mesmo setor
+    const ramaisFormatted = items.map((i) => `**${i.ramal}**`).join(' e ');
+    if (isDirectSelection) {
+      return {
+        reply: `Os ramais do setor selecionado são ${ramaisFormatted}.`,
+        suggestions: ['Outro ramal', 'Consultar meus chamados', 'Abrir um chamado'],
+      };
+    }
     return {
-      reply: `Encontrei! O setor **${setor}** possui os seguintes ramais na lista interna da Santa Casa:\n${ramaisList}`,
+      reply: `Os ramais do ${cleanedSetor} são ${ramaisFormatted}.`,
       suggestions: ['Outro ramal', 'Consultar meus chamados', 'Abrir um chamado'],
     };
   }

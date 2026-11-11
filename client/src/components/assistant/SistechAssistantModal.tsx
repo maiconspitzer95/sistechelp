@@ -13,6 +13,39 @@ interface AssistantMessage {
   tickets?: any[];
 }
 
+
+function renderFormattedMessage(text: string) {
+  if (!text) return null;
+  const lines = text.split('\n');
+  return lines.map((line, lineIdx) => {
+    const parts = line.split(/(\*\*.*?\*\*)/g);
+    return (
+      <React.Fragment key={lineIdx}>
+        {parts.map((part, partIdx) => {
+          if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+            const boldText = part.slice(2, -2);
+            const isNumber = /^\d+(?:\s*-\s*\d+)?$/.test(boldText.trim());
+            return (
+              <strong
+                key={partIdx}
+                className={
+                  isNumber
+                    ? 'font-extrabold text-blue-900 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 inline-block'
+                    : 'font-bold text-slate-900'
+                }
+              >
+                {boldText}
+              </strong>
+            );
+          }
+          return part;
+        })}
+        {lineIdx < lines.length - 1 && <br />}
+      </React.Fragment>
+    );
+  });
+}
+
 export const SistechAssistantModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -170,7 +203,7 @@ export const SistechAssistantModal: React.FC = () => {
                       : 'bg-white border border-slate-200 text-slate-800 rounded-bl-none'
                   }`}
                 >
-                  <div className="whitespace-pre-line">{m.text}</div>
+                  <div className="whitespace-pre-line">{renderFormattedMessage(m.text)}</div>
 
                   {/* Ação direcionada para abertura de chamado */}
                   {m.action && (

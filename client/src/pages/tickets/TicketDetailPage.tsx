@@ -220,10 +220,13 @@ export const TicketDetailPage: React.FC = () => {
         <div className="space-y-1.5">
           <div className="flex items-center space-x-3">
             <button
-              onClick={() => navigate(-1)}
-              className="p-1.5 hover:bg-slate-100 rounded-lg transition text-slate-500"
+              type="button"
+              onClick={() => navigate('/collaborator')}
+              className="inline-flex items-center space-x-1 p-1 px-2.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded-lg text-xs font-semibold text-slate-600 transition cursor-pointer"
+              title="Voltar ao Portal Principal"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Portal</span>
             </button>
             <span className="font-mono text-sm font-extrabold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
               {ticket.protocolo}

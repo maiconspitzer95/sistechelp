@@ -26,3 +26,106 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* =========================================================================
+   Fundos institucionais do SIC (mesma lógica do SIO)
+   - Login: Chip + logotipo Santa Casa; o cartão de login fica no centro.
+   - Logado: fundo claro com o Chip à direita; menus/cartões ficam por cima.
+   ========================================================================= */
+.sic-login-page {
+  background:
+    linear-gradient(180deg, rgba(4, 18, 40, 0) 60%, rgba(4, 18, 40, 0.35) 100%),
+    url("./assets/login-bg.jpg") center center / cover no-repeat,
+    #1d5fc4;
+}
+
+.sic-app-bg {
+  background:
+    linear-gradient(90deg, rgba(238, 244, 252, 0.45) 0%, rgba(238, 244, 252, 0) 55%),
+    url("./assets/app-bg.jpg") right bottom / cover no-repeat,
+    #dce8f7;
+}
+
+/* =========================================================================
+   Vidro fosco (estilo Liquid Glass, igual ao SIO)
+   Conteúdo legível + fundo refletido/desfocado por trás.
+   ========================================================================= */
+.sic-glass {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.38) 50%, rgba(255, 255, 255, 0.5) 100%);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 10px 30px rgba(16, 43, 76, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.3),
+    inset 3px 0 3px -2px rgba(255, 150, 150, 0.25),
+    inset -3px 0 3px -2px rgba(120, 190, 255, 0.35);
+}
+/* Reflexo diagonal fixo, como luz batendo no vidro */
+.sic-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.18) 100%);
+}
+/* Brilho especular que segue o mouse */
+.sic-glass-interactive::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.55), transparent 60%);
+}
+.sic-glass-interactive {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.sic-glass-interactive:hover {
+  transform: translateY(-3px);
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.46) 50%, rgba(255, 255, 255, 0.6) 100%);
+  box-shadow:
+    0 18px 40px rgba(16, 43, 76, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 0 0 1px rgba(147, 197, 253, 0.55);
+}
+.sic-glass-interactive:hover::after { opacity: 1; }
+
+/* Login: vidro sobre o fundo azul escuro, um pouco mais opaco para manter a leitura */
+.sic-glass-login {
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.6) 50%, rgba(255, 255, 255, 0.7) 100%);
+  box-shadow:
+    0 30px 70px rgba(4, 18, 40, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 3px 0 3px -2px rgba(255, 140, 140, 0.35),
+    inset -3px 0 3px -2px rgba(120, 190, 255, 0.45);
+}
+.sic-glass-login.sic-glass-interactive:hover {
+  transform: none;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.66) 50%, rgba(255, 255, 255, 0.76) 100%);
+}
+/* Campos do login ficam translúcidos dentro do vidro */
+.sic-glass-login input[type="text"],
+.sic-glass-login input[type="password"] {
+  background-color: rgba(255, 255, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.85);
+}
+.sic-glass-login input[type="text"]:focus,
+.sic-glass-login input[type="password"]:focus {
+  background-color: rgba(255, 255, 255, 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sic-glass-interactive, .sic-glass-interactive:hover { transform: none; transition: none; }
+}
+/* Navegadores sem backdrop-filter: vidro mais opaco */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sic-glass { background: rgba(255, 255, 255, 0.92); }
+}

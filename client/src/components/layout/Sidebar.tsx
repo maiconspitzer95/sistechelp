@@ -19,9 +19,23 @@ import {
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
-  const isTechOrAdmin = user?.pode_atender || ['master', 'gestor', 'tecnico'].includes(user?.perfil_codigo || '');
-  const isMaster = user?.perfil_codigo === 'master';
-  const isGestor = ['master', 'gestor'].includes(user?.perfil_codigo || '');
+  const permissoes = Array.isArray(user?.permissoes) ? user.permissoes : [];
+  
+  const isMaster = user?.perfil_codigo === 'master' || permissoes.includes('*');
+  const isGestor =
+    isMaster ||
+    user?.perfil_codigo === 'gestor' ||
+    permissoes.some((p) =>
+      ['users:manage', 'sectors:manage', 'groups:manage', 'reports:view', 'dashboard:view'].includes(p)
+    );
+  const isTechOrAdmin =
+    isMaster ||
+    isGestor ||
+    Boolean(user?.pode_atender) ||
+    user?.perfil_codigo === 'tecnico' ||
+    permissoes.some((p) =>
+      ['tickets:handle', 'tickets:view', 'tickets:assign', 'chat:internal_notes'].includes(p)
+    );
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center space-x-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
@@ -31,7 +45,7 @@ export const Sidebar: React.FC = () => {
     }`;
 
   return (
-    <aside className="w-64 bg-navy-900 border-r border-slate-800 flex flex-col h-screen sticky top-0 text-white select-none">
+    <aside className="w-64 bg-navy-900/90 backdrop-blur-xl border-r border-slate-800 flex flex-col h-screen sticky top-0 text-white select-none shrink-0">
       {/* Topo: Mascote Chip e Título */}
       <div className="p-5 border-b border-slate-800 flex items-center space-x-3">
         <div className="relative">
@@ -128,7 +142,7 @@ export const Sidebar: React.FC = () => {
                     <span>Lista de Ramais</span>
                   </NavLink>
                   <NavLink to="/admin/audit" className={linkClass}>
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
                     <span>Auditoria & Segurança</span>
                   </NavLink>
                 </>
