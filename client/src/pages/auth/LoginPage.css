@@ -1,0 +1,339 @@
+/* Tela de login do SIC — cartão em "liquid glass" sobre fundo azul-noite animado.
+   Tudo fica sob .sic-login para não vazar para o restante do sistema. */
+
+.sic-login {
+  --azul-noite: #020817;
+  --vidro: rgba(14, 32, 78, 0.52);
+  --vidro-campo: rgba(8, 22, 58, 0.55);
+  --borda-vidro: rgba(150, 195, 255, 0.22);
+  --texto: #eef4ff;
+  --texto-suave: #a9bde3;
+  --ciano: #5ee7ff;
+  --azul-botao-1: #4f8ff0;
+  --azul-botao-2: #1f56c9;
+  --erro: #ff8a9a;
+  color-scheme: dark;
+
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top, 0px)) 20px max(24px, env(safe-area-inset-bottom, 0px));
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--texto);
+  background: var(--azul-noite);
+  -webkit-font-smoothing: antialiased;
+}
+.sic-login *, .sic-login *::before, .sic-login *::after { box-sizing: border-box; }
+
+/* ===== Fundo animado ===== */
+.sic-login .sl-fundo-agua,
+.sic-login .sl-fundo-camadas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: block;
+  z-index: 0;
+}
+.sic-login .sl-fundo-camadas { pointer-events: none; }
+
+/* parallax: o JS atualiza --mx e --my (-1 a 1) */
+.sic-login .sl-camada-longe { transform: translate(calc(var(--mx, 0) * -10px), calc(var(--my, 0) * -8px)); }
+.sic-login .sl-camada-perto { transform: translate(calc(var(--mx, 0) * -26px), calc(var(--my, 0) * -18px)); }
+
+/* ícones de vidro flutuando */
+.sic-login .sl-flutua { animation: sl-flutuar 9s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.sic-login .sl-f2 { animation-duration: 11s; animation-delay: -3s; }
+.sic-login .sl-f3 { animation-duration: 10s; animation-delay: -6s; }
+.sic-login .sl-f4 { animation-duration: 12s; animation-delay: -2s; }
+@keyframes sl-flutuar {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-16px) rotate(2deg); }
+}
+
+/* luz correndo pelas trilhas de circuito */
+.sic-login .sl-pulso { stroke-dasharray: 70 1000; stroke-dashoffset: 70; opacity: .9; animation: sl-correr 6s linear infinite; }
+.sic-login .sl-p2 { animation-delay: -1.5s; animation-duration: 7s; }
+.sic-login .sl-p3 { animation-delay: -3s; }
+.sic-login .sl-p4 { animation-delay: -4.2s; animation-duration: 8s; }
+.sic-login .sl-p5 { animation-delay: -.8s; animation-duration: 7s; }
+.sic-login .sl-p6 { animation-delay: -3.6s; }
+.sic-login .sl-p7 { animation-delay: -5.1s; animation-duration: 8s; }
+@keyframes sl-correr { to { stroke-dashoffset: -1000; } }
+
+/* partículas subindo devagar */
+.sic-login .sl-particula {
+  opacity: 0;
+  transform-box: fill-box;
+  animation: sl-subir-particula var(--dur, 14s) linear var(--atraso, 0s) infinite;
+}
+@keyframes sl-subir-particula {
+  0% { opacity: 0; transform: translate(0, 0); }
+  15% { opacity: .7; }
+  85% { opacity: .5; }
+  100% { opacity: 0; transform: translate(var(--deriva, 0px), -420px); }
+}
+
+/* ===== Conjunto cartão + Chip ===== */
+.sic-login .sl-conjunto {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 360px);
+  margin-top: 20px;
+  translate: -130px 0; /* centraliza o conjunto cartão + Chip */
+  animation: sl-subir .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes sl-subir {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Chip escorado na lateral direita do cartão */
+.sic-login .sl-chip-escorado {
+  position: absolute;
+  z-index: 2;
+  left: calc(100% - 46px);
+  bottom: 38px;
+  height: min(640px, 78vh);
+  width: auto;
+  max-width: none; /* o preflight do Tailwind limitaria à largura do cartão */
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(-10px 18px 22px rgba(0, 6, 28, .55)) drop-shadow(0 0 30px rgba(94, 231, 255, .12));
+}
+/* sombra de contato no chão */
+.sic-login .sl-conjunto::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + 10px);
+  bottom: 30px;
+  width: 230px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 4, 20, .6), transparent);
+  pointer-events: none;
+}
+
+/* Em telas estreitas, o Chip vira avatar no topo do cartão */
+.sic-login .sl-mascote {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -62%);
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  padding: 6px;
+  background: linear-gradient(160deg, rgba(190, 225, 255, .55), rgba(60, 120, 230, .25));
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, .18) inset,
+    0 18px 40px rgba(0, 10, 40, .55),
+    0 0 46px rgba(94, 231, 255, .28);
+  z-index: 2;
+}
+.sic-login .sl-mascote img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.sic-login .sl-online {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 3px solid #0d2557;
+  box-shadow: 0 0 10px rgba(34, 197, 94, .8);
+}
+
+.sic-login .sl-cartao {
+  position: relative;
+  z-index: 1;
+  padding: 34px 28px 26px;
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, 0) 38%),
+    var(--vidro);
+  border: 1px solid var(--borda-vidro);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .22) inset,
+    0 -1px 0 rgba(0, 0, 0, .25) inset,
+    0 30px 70px rgba(0, 6, 28, .6),
+    0 0 0 6px rgba(120, 170, 255, .05);
+  text-align: center;
+}
+
+.sic-login .sl-logo { width: 170px; height: auto; display: block; margin: 0 auto 14px; }
+
+.sic-login .sl-titulo {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.1;
+  color: var(--texto);
+}
+.sic-login .sl-nome-sistema {
+  margin: 6px 0 0;
+  font-size: .95rem;
+  font-weight: 600;
+  color: #d6e4ff;
+}
+.sic-login .sl-subtitulo {
+  margin: 4px 0 22px;
+  font-size: .8rem;
+  color: var(--texto-suave);
+}
+
+.sic-login .sl-form { text-align: left; }
+.sic-login .sl-rotulo {
+  display: block;
+  font-size: .78rem;
+  font-weight: 600;
+  color: #c6d6f5;
+  margin: 0 0 6px;
+}
+.sic-login .sl-campo {
+  position: relative;
+  margin-bottom: 14px;
+}
+.sic-login .sl-icone {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: #8fa9d8;
+  pointer-events: none;
+}
+.sic-login .sl-campo input {
+  width: 100%;
+  height: 42px;
+  padding: 0 40px 0 38px;
+  border-radius: 11px;
+  border: 1px solid rgba(150, 190, 255, .24);
+  background: var(--vidro-campo);
+  color: var(--texto);
+  font: inherit;
+  font-size: .9rem;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .06), 0 2px 6px rgba(0, 0, 0, .25) inset;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.sic-login .sl-campo input::placeholder { color: #7189b6; }
+.sic-login .sl-campo input:focus {
+  outline: none;
+  border-color: rgba(94, 231, 255, .7);
+  background: rgba(10, 30, 78, .7);
+  box-shadow: 0 0 0 3px rgba(94, 231, 255, .18), 0 2px 6px rgba(0, 0, 0, .25) inset;
+}
+/* preenchimento automático do navegador: mantém o campo escuro */
+.sic-login .sl-campo input:-webkit-autofill,
+.sic-login .sl-campo input:-webkit-autofill:hover,
+.sic-login .sl-campo input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--texto);
+  caret-color: var(--texto);
+  box-shadow: 0 0 0 1000px #0a1e4e inset;
+  transition: background-color 9999s ease-out;
+}
+.sic-login .sl-ver-senha {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #8fa9d8;
+  cursor: pointer;
+}
+.sic-login .sl-ver-senha:hover { color: var(--texto); background: rgba(255, 255, 255, .06); }
+.sic-login .sl-ver-senha:focus-visible { outline: 2px solid var(--ciano); outline-offset: 1px; }
+.sic-login .sl-ver-senha svg { width: 17px; height: 17px; }
+
+.sic-login .sl-opcoes {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0 18px;
+  font-size: .78rem;
+}
+.sic-login .sl-lembrar { display: inline-flex; align-items: center; gap: 7px; color: var(--texto-suave); cursor: pointer; user-select: none; }
+.sic-login .sl-lembrar input { width: 15px; height: 15px; margin: 0; accent-color: #4f8ff0; }
+.sic-login .sl-esqueci {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: #8fd3ff;
+  cursor: pointer;
+}
+.sic-login .sl-esqueci:hover { text-decoration: underline; }
+.sic-login .sl-esqueci:focus-visible,
+.sic-login .sl-lembrar input:focus-visible { outline: 2px solid var(--ciano); outline-offset: 2px; border-radius: 3px; }
+
+.sic-login .sl-entrar {
+  width: 100%;
+  height: 44px;
+  border: 1px solid rgba(170, 205, 255, .45);
+  border-radius: 11px;
+  background: linear-gradient(180deg, var(--azul-botao-1), var(--azul-botao-2));
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: .92rem;
+  cursor: pointer;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .35) inset,
+    0 10px 24px rgba(31, 86, 201, .45),
+    0 0 22px rgba(79, 143, 240, .35);
+  transition: filter .15s, transform .1s;
+}
+.sic-login .sl-entrar:hover { filter: brightness(1.08); }
+.sic-login .sl-entrar:active { transform: translateY(1px); }
+.sic-login .sl-entrar:focus-visible { outline: 2px solid var(--ciano); outline-offset: 3px; }
+.sic-login .sl-entrar[disabled] { opacity: .7; cursor: progress; }
+
+.sic-login .sl-mensagem {
+  margin: 10px 0 0;
+  font-size: .78rem;
+  line-height: 1.45;
+  color: var(--erro);
+  text-align: center;
+}
+.sic-login .sl-mensagem.sl-info { color: #bfe0ff; }
+
+.sic-login .sl-rodape {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: .74rem;
+  line-height: 1.5;
+  color: rgba(200, 216, 245, .7);
+}
+.sic-login .sl-rodape strong { color: rgba(230, 238, 255, .9); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sic-login .sl-flutua, .sic-login .sl-pulso, .sic-login .sl-particula, .sic-login .sl-conjunto { animation: none; }
+  .sic-login .sl-pulso, .sic-login .sl-particula { display: none; }
+  .sic-login .sl-camada-longe, .sic-login .sl-camada-perto { transform: none; }
+}
+@media (max-width: 1000px), (max-height: 620px) {
+  .sic-login .sl-chip-escorado, .sic-login .sl-conjunto::after { display: none; }
+  .sic-login .sl-mascote { display: block; }
+  .sic-login .sl-conjunto { margin-top: 86px; translate: none; }
+  .sic-login .sl-cartao { padding-top: 82px; }
+}
+@media (max-width: 420px) {
+  .sic-login .sl-cartao { padding: 70px 20px 22px; }
+  .sic-login .sl-titulo { font-size: 1.55rem; }
+}
