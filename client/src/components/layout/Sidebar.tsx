@@ -1,8 +1,10 @@
-import React from 'react';
+import { apiRequest } from '../../services/api';
+import React, {useEffect,useState} from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { ChipMascot } from '../common/ChipMascot';
 import {
+  Package,
   Home,
   PlusCircle,
   Inbox,
@@ -19,6 +21,8 @@ import {
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
+  const [stockAccess,setStockAccess]=useState(false);
+  useEffect(()=>{apiRequest('/stock/permissions').then(r=>setStockAccess(r.permissions.includes('visualizar'))).catch(()=>setStockAccess(false));},[user]);
   const permissoes = Array.isArray(user?.permissoes) ? user.permissoes : [];
   
   const isMaster = user?.perfil_codigo === 'master' || permissoes.includes('*');
@@ -116,6 +120,7 @@ export const Sidebar: React.FC = () => {
           </div>
         )}
 
+        {stockAccess && <NavLink to="/stock" className={linkClass}><Package className="w-4 h-4 text-cyan-400"/><span>Estoque</span></NavLink>}
         {/* Sessão Administrativa */}
         {isGestor && (
           <div>
@@ -133,6 +138,7 @@ export const Sidebar: React.FC = () => {
               </NavLink>
               {isMaster && (
                 <>
+                  <NavLink to="/admin/stock-permissions" className={linkClass}><ShieldCheck className="w-4 h-4 text-cyan-400"/><span>Permissões de Estoque</span></NavLink>
                   <NavLink to="/admin/forms" className={linkClass}>
                     <Layers className="w-4 h-4 text-cyan-400" />
                     <span>Configuração dos Formulários</span>

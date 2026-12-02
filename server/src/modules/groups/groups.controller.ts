@@ -28,7 +28,8 @@ export async function getUserGroupPermissions(userId: string, perfilCodigo: stri
     WHERE ue.usuario_id = $1 AND ue.ativo = true AND ea.ativo = true
   `, [userId]);
 
-  const groupIds = res.rows.map((r: any) => r.equipe_id);
+  const managed = await query('SELECT id FROM equipes_atendimento WHERE gestor_id=$1 AND ativo=true',[userId]);
+  const groupIds = [...new Set([...res.rows.map((r: any) => r.equipe_id),...managed.rows.map((r:any)=>r.id)])];
   const roles: Record<string, string> = {};
   res.rows.forEach((r: any) => {
     roles[r.equipe_id] = r.papel;

@@ -20,6 +20,9 @@ export async function askAssistant(req: AuthRequest, res: Response) {
       return res.json(ramalResult);
     }
 
+    if (/(solicit|pedir|pedido|mais de um material)/.test(qLower) && /(material|mouse|toner|teclado|pedido)/.test(qLower)) {
+      return res.json({reply:'Para solicitar materiais, acesse Portal Principal > Pedidos. Selecione seu setor, procure o material pelo código ou nome e informe a quantidade. Você pode usar + Adicionar Material para pedir vários itens na mesma OS. Acompanhe a entrega e converse com a T.I. pelo chat do chamado.',suggestions:['Como acompanhar meu pedido?']});
+    }
     // 0. Saudação e Apresentação Oficial do Chip
     if (
       qLower === 'oi' ||

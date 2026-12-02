@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.server = exports.app = void 0;
 exports.startServer = startServer;
 exports.setupGracefulShutdown = setupGracefulShutdown;
+const stock_routes_js_1 = __importDefault(require("./modules/stock/stock.routes.js"));
 const express_1 = __importDefault(require("express"));
 const http_1 = __importDefault(require("http"));
 const cors_1 = __importDefault(require("cors"));
@@ -78,6 +79,7 @@ exports.app.get('/api/health', async (req, res) => {
     });
 });
 // Rotas da API REST
+exports.app.use('/api/stock', stock_routes_js_1.default);
 exports.app.use('/api/auth', auth_routes_js_1.default);
 exports.app.use('/api/users', users_routes_js_1.default);
 exports.app.use('/api/sectors', sectors_routes_js_1.default);

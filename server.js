@@ -120,6 +120,7 @@ try {
   const formsRoutes = require('./server/dist/modules/forms/forms.routes.js').default;
   const extensionsRoutes = require('./server/dist/modules/extensions/extensions.routes.js').default;
 
+  app.use('/api/stock', require('./server/dist/modules/stock/stock.routes.js').default);
   app.use('/api/auth', authRoutes);
   app.use('/api/users', usersRoutes);
   app.use('/api/sectors', sectorsRoutes);

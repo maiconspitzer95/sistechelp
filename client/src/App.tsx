@@ -1,3 +1,4 @@
+import {StockPage,StockPermissions} from './pages/stock/StockPage';
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -75,6 +76,8 @@ export function App() {
             <Route path="technician/dashboard" element={<DashboardMetricsPage />} />
             <Route path="technician/reports" element={<DashboardMetricsPage />} />
 
+            <Route path="stock" element={<StockPage />} />
+            <Route path="admin/stock-permissions" element={<StockPermissions />} />
             {/* Base de Conhecimento */}
             <Route path="knowledge" element={<KnowledgeBasePage />} />
 

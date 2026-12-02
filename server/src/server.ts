@@ -1,3 +1,4 @@
+import stockRoutes from './modules/stock/stock.routes.js';
 import express from 'express';
 import http from 'http';
 import cors from 'cors';
@@ -71,6 +72,7 @@ app.get('/api/health', async (req, res) => {
 });
 
 // Rotas da API REST
+app.use('/api/stock', stockRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/sectors', sectorsRoutes);

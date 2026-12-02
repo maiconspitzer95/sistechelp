@@ -1,3 +1,4 @@
+import { OrderDelivery } from '../stock/OrderForm';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -215,6 +216,7 @@ export const TicketDetailPage: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      {ticket.categoria_slug === 'pedidos' && <OrderDelivery key={ticket.status + (ticket.tecnico_id||'')} ticketId={id!} onComplete={()=>loadTicketAndMessages(false)} />}
       {/* Topo do Chamado */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1.5">

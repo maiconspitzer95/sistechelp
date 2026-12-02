@@ -17,7 +17,11 @@
     "setup-admin": "cd server && npm run setup-admin",
     "db:migrate": "cd server && npm run migrate",
     "db:seed": "cd server && npm run seed",
-    "db:setup-admin": "cd server && npm run setup-admin"
+    "db:setup-admin": "cd server && npm run setup-admin",
+    "stock:migrate": "node scripts/migrate-stock.js",
+    "stock:test": "npm run server:build && node scripts/test-stock.js",
+    "stock:migrate:v2": "node scripts/migrate-stock-v2.js",
+    "stock:test:v2": "npm run server:build && node scripts/test-stock.js && node scripts/test-stock-v2.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

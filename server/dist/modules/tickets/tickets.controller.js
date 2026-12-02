@@ -15,6 +15,7 @@ exports.updateTicketStatus = updateTicketStatus;
 exports.resolveTicket = resolveTicket;
 exports.completeTicket = completeTicket;
 exports.getTicketAttachment = getTicketAttachment;
+const stock_routes_js_1 = require("../stock/stock.routes.js");
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const attachments_js_1 = require("./attachments.js");
@@ -472,6 +473,10 @@ async function createTicket(req, res) {
                 colaboradores_acesso = [];
             }
         }
+        if (categoria_id && (await (0, database_js_1.query)("SELECT 1 FROM categorias WHERE id=$1 AND slug='pedidos'", [categoria_id])).rowCount) {
+            (0, attachments_js_1.cleanupUploadedFiles)(files);
+            return res.status(400).json({ error: 'Utilize o formulário de Pedidos para informar os materiais.' });
+        }
         // Validar limites e integridade dos arquivos anexados
         if (files.length > 5) {
             (0, attachments_js_1.cleanupUploadedFiles)(files);
@@ -891,9 +896,13 @@ async function assignTicket(req, res) {
 // 8. Atualizar status do chamado
 async function updateTicketStatus(req, res) {
     try {
+        if (req.body.status === 'concluido' && (await (0, database_js_1.query)("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [req.params.id])).rowCount)
+            return (0, stock_routes_js_1.completeOrder)(req, res);
         const { id } = req.params;
         const { status, motivo } = req.body;
         const user = req.user;
+        if ((await (0, database_js_1.query)("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [id])).rowCount)
+            return (0, stock_routes_js_1.updateOrderStatus)(req, res);
         const statusValidos = [
             'aberto',
             'em_triagem',
@@ -951,6 +960,11 @@ async function updateTicketStatus(req, res) {
 // 9. Registrar Resolução do Chamado
 async function resolveTicket(req, res) {
     try {
+        if ((await (0, database_js_1.query)("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [req.params.id])).rowCount) {
+            req.body.status = 'resolvido';
+            req.body.motivo = req.body.solucao;
+            return (0, stock_routes_js_1.updateOrderStatus)(req, res);
+        }
         const { id } = req.params;
         const { solucao } = req.body;
         const user = req.user;
@@ -1004,6 +1018,8 @@ async function resolveTicket(req, res) {
 // 10. Confirmar Conclusão pelo Solicitante e Avaliar Atendimento
 async function completeTicket(req, res) {
     try {
+        if ((await (0, database_js_1.query)("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [req.params.id])).rowCount)
+            return (0, stock_routes_js_1.completeOrder)(req, res);
         const { id } = req.params;
         const { nota, comentario } = req.body;
         const user = req.user;

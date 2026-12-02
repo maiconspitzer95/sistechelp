@@ -1,3 +1,4 @@
+import { completeOrder, updateOrderStatus } from '../stock/stock.routes.js';
 import path from 'path';
 import fs from 'fs';
 import { isValidImageMagicBytes, cleanupUploadedFiles, getAttachmentsDir } from './attachments.js';
@@ -509,6 +510,10 @@ export async function createTicket(req: AuthRequest, res: Response) {
       }
     }
 
+    if(categoria_id && (await query("SELECT 1 FROM categorias WHERE id=$1 AND slug='pedidos'",[categoria_id])).rowCount) {
+      cleanupUploadedFiles(files);
+      return res.status(400).json({error:'Utilize o formulário de Pedidos para informar os materiais.'});
+    }
     // Validar limites e integridade dos arquivos anexados
     if (files.length > 5) {
       cleanupUploadedFiles(files);
@@ -1036,9 +1041,12 @@ export async function assignTicket(req: AuthRequest, res: Response) {
 // 8. Atualizar status do chamado
 export async function updateTicketStatus(req: AuthRequest, res: Response) {
   try {
+    if (req.body.status === 'concluido' && (await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[req.params.id])).rowCount) return completeOrder(req,res);
     const { id } = req.params;
     const { status, motivo } = req.body;
     const user = req.user!;
+
+    if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[id])).rowCount) return updateOrderStatus(req,res);
 
     const statusValidos = [
       'aberto',
@@ -1114,6 +1122,10 @@ export async function updateTicketStatus(req: AuthRequest, res: Response) {
 // 9. Registrar Resolução do Chamado
 export async function resolveTicket(req: AuthRequest, res: Response) {
   try {
+    if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[req.params.id])).rowCount) {
+      req.body.status='resolvido'; req.body.motivo=req.body.solucao;
+      return updateOrderStatus(req,res);
+    }
     const { id } = req.params;
     const { solucao } = req.body;
     const user = req.user!;
@@ -1188,6 +1200,7 @@ export async function resolveTicket(req: AuthRequest, res: Response) {
 // 10. Confirmar Conclusão pelo Solicitante e Avaliar Atendimento
 export async function completeTicket(req: AuthRequest, res: Response) {
   try {
+    if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[req.params.id])).rowCount) return completeOrder(req,res);
     const { id } = req.params;
     const { nota, comentario } = req.body;
     const user = req.user!;

@@ -1,0 +1,46 @@
+{
+  "usuarios": {
+    "count": 1495,
+    "sha256": "6751496f88703900d7757f51cf43528f340aafd55c5428a625f81ba97621255b"
+  },
+  "setores": {
+    "count": 75,
+    "sha256": "29f7594fc829a0845d82b7044159e5f6d27f62093046f97eff826c734213ed70"
+  },
+  "perfis": {
+    "count": 4,
+    "sha256": "95fa7d4d4621277bec875f86f0eccddb34349ed99becdc19e85d80a5836d7543"
+  },
+  "chamados": {
+    "count": 42,
+    "sha256": "e82e26fdb6c5b585e0aa018960ead37ac5dba6c4fffd7a0c284f6933c474f3ba"
+  },
+  "mensagens_chamados": {
+    "count": 50,
+    "sha256": "619b87ee9fb784ab81a19f38d3d6ae228c5da52a8142a74b197336031f8fa6fd"
+  },
+  "anexos": {
+    "count": 16,
+    "sha256": "fbed77e39c014d895792319cf6641afae439e53d171f3cc8cadba04c444b5a8d"
+  },
+  "configuracoes": {
+    "count": 0,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "ramais_internos": {
+    "count": 143,
+    "sha256": "cc6d5c6bacdf812260231c138516ca4e5a58c79e3b43cc3b8fcf5c15fe91758c"
+  },
+  "formularios": {
+    "count": 7,
+    "sha256": "7133503c8254c296b51f35c216ba5238eea5b9c0abe31900dfe83ba126a36fee"
+  },
+  "campos_formulario": {
+    "count": 20,
+    "sha256": "c8e9dbb88748d4c9769954cf0a8b159b8420bd8d009c219959a929ff914d6754"
+  },
+  "usuarios_equipes": {
+    "count": 5,
+    "sha256": "94bff2e350da973cb93b185f38d0c2964883c755c4aee4c0db35aef9de1347b5"
+  }
+}

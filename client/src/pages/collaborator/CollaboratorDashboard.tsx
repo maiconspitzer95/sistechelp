@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { Ticket } from '../../types';
 import { ChipMascot } from '../../components/common/ChipMascot';
 import {
+  Package,
   Monitor,
   Wifi,
   UserPlus,
@@ -77,6 +78,7 @@ export const CollaboratorDashboard: React.FC = () => {
   };
 
   const quickCards = [
+    {title:'Pedidos',slug:'pedidos',desc:'Solicitação de materiais e equipamentos de informática',icon:Package,color:'from-sky-600 to-blue-700',badge:'Materiais'},
     {
       title: 'Software',
       slug: 'software',
