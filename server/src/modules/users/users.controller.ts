@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { query } from '../../config/database.js';
 import { AuthRequest } from '../../middlewares/auth.js';
 import { logAudit } from '../../utils/audit.js';
+import { getUserGroupPermissions } from '../groups/groups.controller.js';
 
 export async function listProfiles(req: Request, res: Response) {
   try {
@@ -15,7 +16,7 @@ export async function listProfiles(req: Request, res: Response) {
 
 export async function listUsers(req: Request, res: Response) {
   try {
-    const { search, perfil, setor_id, ativo, page = '1', limit = '20' } = req.query;
+    const { search, perfil, setor_id, grupo_id, ativo, page = '1', limit = '20' } = req.query;
 
     const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 20));
@@ -39,6 +40,11 @@ export async function listUsers(req: Request, res: Response) {
       whereClause += ` AND u.setor_id = $${params.length}`;
     }
 
+    if (grupo_id && String(grupo_id).trim()) {
+      params.push(String(grupo_id).trim());
+      whereClause += ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue_f WHERE ue_f.usuario_id = u.id AND ue_f.equipe_id = $${params.length} AND ue_f.ativo = true)`;
+    }
+
     if (ativo !== undefined && ativo !== '' && ativo !== 'todos') {
       params.push(ativo === 'true');
       whereClause += ` AND u.ativo = $${params.length}`;
@@ -56,12 +62,19 @@ export async function listUsers(req: Request, res: Response) {
     const total = parseInt(countRes.rows[0]?.total || '0', 10);
     const totalPages = Math.ceil(total / limitNum) || 1;
 
-    // Buscar registros paginados
+    // Buscar registros paginados com grupos de atendimento vinculados
     const dataParams = [...params, limitNum, offset];
     const dataSql = `
       SELECT u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, u.pode_atender, u.trocar_senha, u.created_at,
              p.codigo as perfil_codigo, p.nome as perfil_nome,
-             s.id as setor_id, s.nome as setor_nome, s.sigla as setor_sigla
+             s.id as setor_id, s.nome as setor_nome, s.sigla as setor_sigla,
+             COALESCE(
+               (SELECT json_agg(json_build_object('id', ea.id, 'nome', ea.nome, 'slug', ea.slug, 'papel', ue.papel) ORDER BY ea.nome)
+                FROM usuarios_equipes ue
+                JOIN equipes_atendimento ea ON ea.id = ue.equipe_id
+                WHERE ue.usuario_id = u.id AND ue.ativo = true AND ea.ativo = true),
+               '[]'::json
+             ) as equipes
       FROM usuarios u
       JOIN perfis p ON p.id = u.perfil_id
       LEFT JOIN setores s ON s.id = u.setor_id
@@ -87,21 +100,50 @@ export async function listUsers(req: Request, res: Response) {
   }
 }
 
-export async function listTechnicians(req: Request, res: Response) {
+export async function listTechnicians(req: AuthRequest, res: Response) {
   try {
+    const user = req.user!;
+    const { grupo_id } = req.query;
+    const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
+
+    const params: any[] = [];
+    let groupFilter = '';
+
+    if (grupo_id && String(grupo_id).trim()) {
+      const gid = String(grupo_id).trim();
+      if (!perms.isMaster && !perms.groupIds.includes(gid)) {
+        return res.status(403).json({ error: 'Acesso negado para listar técnicos deste grupo' });
+      }
+      params.push(gid);
+      groupFilter = ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue WHERE ue.usuario_id = u.id AND ue.equipe_id = $${params.length} AND ue.ativo = true)`;
+    } else if (!perms.isMaster) {
+      if (perms.groupIds.length === 0) {
+        return res.json({ technicians: [] });
+      }
+      params.push(perms.groupIds);
+      groupFilter = ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue WHERE ue.usuario_id = u.id AND ue.equipe_id = ANY($${params.length}::uuid[]) AND ue.ativo = true)`;
+    }
+
     const sql = `
       SELECT u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo,
              s.nome as setor_nome,
+             COALESCE(
+               (SELECT json_agg(ue.equipe_id)
+                FROM usuarios_equipes ue
+                WHERE ue.usuario_id = u.id AND ue.ativo = true),
+               '[]'::json
+             ) as equipe_ids,
              COUNT(c.id) FILTER (WHERE c.status IN ('aberto', 'em_triagem', 'em_atendimento', 'aguardando_usuario', 'aguardando_terceiro')) as chamados_em_aberto
       FROM usuarios u
       JOIN perfis p ON p.id = u.perfil_id
       LEFT JOIN setores s ON s.id = u.setor_id
       LEFT JOIN chamados c ON c.tecnico_id = u.id
       WHERE u.ativo = true AND (u.pode_atender = true OR p.codigo IN ('tecnico', 'gestor', 'master'))
+      ${groupFilter}
       GROUP BY u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, s.nome
       ORDER BY chamados_em_aberto ASC, u.nome ASC
     `;
-    const result = await query(sql);
+    const result = await query(sql, params);
     return res.json({ technicians: result.rows });
   } catch (error) {
     console.error('Erro ao listar técnicos:', error);
@@ -109,9 +151,35 @@ export async function listTechnicians(req: Request, res: Response) {
   }
 }
 
+async function syncUserGroups(userId: string, grupos: Array<{ equipe_id: string; papel?: string }>) {
+  const validGroups = grupos.filter((g) => g && g.equipe_id);
+  const keepIds = validGroups.map((g) => g.equipe_id);
+
+  if (keepIds.length === 0) {
+    await query('DELETE FROM usuarios_equipes WHERE usuario_id = $1', [userId]);
+    return;
+  }
+
+  await query('DELETE FROM usuarios_equipes WHERE usuario_id = $1 AND NOT (equipe_id = ANY($2::uuid[]))', [
+    userId,
+    keepIds,
+  ]);
+
+  for (const g of validGroups) {
+    const papel = g.papel === 'gestor' ? 'gestor' : 'atendente';
+    await query(
+      `INSERT INTO usuarios_equipes (usuario_id, equipe_id, papel, ativo)
+       VALUES ($1, $2, $3, true)
+       ON CONFLICT (usuario_id, equipe_id) DO UPDATE
+       SET papel = EXCLUDED.papel, ativo = true`,
+      [userId, g.equipe_id, papel]
+    );
+  }
+}
+
 export async function createUser(req: AuthRequest, res: Response) {
   try {
-    const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo } = req.body;
+    const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, grupos } = req.body;
 
     if (!nome || !re || !login || !senha || !perfil_id) {
       return res.status(400).json({ error: 'Preencha todos os campos obrigatórios' });
@@ -146,6 +214,9 @@ export async function createUser(req: AuthRequest, res: Response) {
     );
 
     const newUser = inserted.rows[0];
+    if (Array.isArray(grupos)) {
+      await syncUserGroups(newUser.id, grupos);
+    }
     await logAudit(req, req.user!.id, 'criacao_usuario', 'usuarios', newUser.id, null, newUser);
 
     return res.status(201).json({ user: newUser });
@@ -158,7 +229,7 @@ export async function createUser(req: AuthRequest, res: Response) {
 export async function updateUser(req: AuthRequest, res: Response) {
   try {
     const { id } = req.params;
-    const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, ativo } = req.body;
+    const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, ativo, grupos } = req.body;
 
     const currentRes = await query(
       `SELECT u.*, p.codigo as perfil_codigo 
@@ -221,6 +292,10 @@ export async function updateUser(req: AuthRequest, res: Response) {
         id,
       ]
     );
+
+    if (Array.isArray(grupos)) {
+      await syncUserGroups(id, grupos);
+    }
 
     await logAudit(req, req.user!.id, 'edicao_usuario', 'usuarios', id, current, updated.rows[0]);
     return res.json({ user: updated.rows[0] });

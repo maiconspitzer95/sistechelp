@@ -12,6 +12,7 @@ exports.resetUserPassword = resetUserPassword;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const database_js_1 = require("../../config/database.js");
 const audit_js_1 = require("../../utils/audit.js");
+const groups_controller_js_1 = require("../groups/groups.controller.js");
 async function listProfiles(req, res) {
     try {
         const resDb = await (0, database_js_1.query)('SELECT id, codigo, nome, descricao FROM perfis ORDER BY nome ASC');
@@ -23,7 +24,7 @@ async function listProfiles(req, res) {
 }
 async function listUsers(req, res) {
     try {
-        const { search, perfil, setor_id, ativo, page = '1', limit = '20' } = req.query;
+        const { search, perfil, setor_id, grupo_id, ativo, page = '1', limit = '20' } = req.query;
         const pageNum = Math.max(1, parseInt(page, 10) || 1);
         const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
         const offset = (pageNum - 1) * limitNum;
@@ -41,6 +42,10 @@ async function listUsers(req, res) {
             params.push(String(setor_id).trim());
             whereClause += ` AND u.setor_id = $${params.length}`;
         }
+        if (grupo_id && String(grupo_id).trim()) {
+            params.push(String(grupo_id).trim());
+            whereClause += ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue_f WHERE ue_f.usuario_id = u.id AND ue_f.equipe_id = $${params.length} AND ue_f.ativo = true)`;
+        }
         if (ativo !== undefined && ativo !== '' && ativo !== 'todos') {
             params.push(ativo === 'true');
             whereClause += ` AND u.ativo = $${params.length}`;
@@ -56,12 +61,19 @@ async function listUsers(req, res) {
         const countRes = await (0, database_js_1.query)(countSql, params);
         const total = parseInt(countRes.rows[0]?.total || '0', 10);
         const totalPages = Math.ceil(total / limitNum) || 1;
-        // Buscar registros paginados
+        // Buscar registros paginados com grupos de atendimento vinculados
         const dataParams = [...params, limitNum, offset];
         const dataSql = `
       SELECT u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, u.pode_atender, u.trocar_senha, u.created_at,
              p.codigo as perfil_codigo, p.nome as perfil_nome,
-             s.id as setor_id, s.nome as setor_nome, s.sigla as setor_sigla
+             s.id as setor_id, s.nome as setor_nome, s.sigla as setor_sigla,
+             COALESCE(
+               (SELECT json_agg(json_build_object('id', ea.id, 'nome', ea.nome, 'slug', ea.slug, 'papel', ue.papel) ORDER BY ea.nome)
+                FROM usuarios_equipes ue
+                JOIN equipes_atendimento ea ON ea.id = ue.equipe_id
+                WHERE ue.usuario_id = u.id AND ue.ativo = true AND ea.ativo = true),
+               '[]'::json
+             ) as equipes
       FROM usuarios u
       JOIN perfis p ON p.id = u.perfil_id
       LEFT JOIN setores s ON s.id = u.setor_id
@@ -87,19 +99,46 @@ async function listUsers(req, res) {
 }
 async function listTechnicians(req, res) {
     try {
+        const user = req.user;
+        const { grupo_id } = req.query;
+        const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+        const params = [];
+        let groupFilter = '';
+        if (grupo_id && String(grupo_id).trim()) {
+            const gid = String(grupo_id).trim();
+            if (!perms.isMaster && !perms.groupIds.includes(gid)) {
+                return res.status(403).json({ error: 'Acesso negado para listar técnicos deste grupo' });
+            }
+            params.push(gid);
+            groupFilter = ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue WHERE ue.usuario_id = u.id AND ue.equipe_id = $${params.length} AND ue.ativo = true)`;
+        }
+        else if (!perms.isMaster) {
+            if (perms.groupIds.length === 0) {
+                return res.json({ technicians: [] });
+            }
+            params.push(perms.groupIds);
+            groupFilter = ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue WHERE ue.usuario_id = u.id AND ue.equipe_id = ANY($${params.length}::uuid[]) AND ue.ativo = true)`;
+        }
         const sql = `
       SELECT u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo,
              s.nome as setor_nome,
+             COALESCE(
+               (SELECT json_agg(ue.equipe_id)
+                FROM usuarios_equipes ue
+                WHERE ue.usuario_id = u.id AND ue.ativo = true),
+               '[]'::json
+             ) as equipe_ids,
              COUNT(c.id) FILTER (WHERE c.status IN ('aberto', 'em_triagem', 'em_atendimento', 'aguardando_usuario', 'aguardando_terceiro')) as chamados_em_aberto
       FROM usuarios u
       JOIN perfis p ON p.id = u.perfil_id
       LEFT JOIN setores s ON s.id = u.setor_id
       LEFT JOIN chamados c ON c.tecnico_id = u.id
       WHERE u.ativo = true AND (u.pode_atender = true OR p.codigo IN ('tecnico', 'gestor', 'master'))
+      ${groupFilter}
       GROUP BY u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, s.nome
       ORDER BY chamados_em_aberto ASC, u.nome ASC
     `;
-        const result = await (0, database_js_1.query)(sql);
+        const result = await (0, database_js_1.query)(sql, params);
         return res.json({ technicians: result.rows });
     }
     catch (error) {
@@ -107,9 +146,28 @@ async function listTechnicians(req, res) {
         return res.status(500).json({ error: 'Erro ao listar técnicos' });
     }
 }
+async function syncUserGroups(userId, grupos) {
+    const validGroups = grupos.filter((g) => g && g.equipe_id);
+    const keepIds = validGroups.map((g) => g.equipe_id);
+    if (keepIds.length === 0) {
+        await (0, database_js_1.query)('DELETE FROM usuarios_equipes WHERE usuario_id = $1', [userId]);
+        return;
+    }
+    await (0, database_js_1.query)('DELETE FROM usuarios_equipes WHERE usuario_id = $1 AND NOT (equipe_id = ANY($2::uuid[]))', [
+        userId,
+        keepIds,
+    ]);
+    for (const g of validGroups) {
+        const papel = g.papel === 'gestor' ? 'gestor' : 'atendente';
+        await (0, database_js_1.query)(`INSERT INTO usuarios_equipes (usuario_id, equipe_id, papel, ativo)
+       VALUES ($1, $2, $3, true)
+       ON CONFLICT (usuario_id, equipe_id) DO UPDATE
+       SET papel = EXCLUDED.papel, ativo = true`, [userId, g.equipe_id, papel]);
+    }
+}
 async function createUser(req, res) {
     try {
-        const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo } = req.body;
+        const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, grupos } = req.body;
         if (!nome || !re || !login || !senha || !perfil_id) {
             return res.status(400).json({ error: 'Preencha todos os campos obrigatórios' });
         }
@@ -136,6 +194,9 @@ async function createUser(req, res) {
             cargo ? cargo.trim() : null,
         ]);
         const newUser = inserted.rows[0];
+        if (Array.isArray(grupos)) {
+            await syncUserGroups(newUser.id, grupos);
+        }
         await (0, audit_js_1.logAudit)(req, req.user.id, 'criacao_usuario', 'usuarios', newUser.id, null, newUser);
         return res.status(201).json({ user: newUser });
     }
@@ -147,7 +208,7 @@ async function createUser(req, res) {
 async function updateUser(req, res) {
     try {
         const { id } = req.params;
-        const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, ativo } = req.body;
+        const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, ativo, grupos } = req.body;
         const currentRes = await (0, database_js_1.query)(`SELECT u.*, p.codigo as perfil_codigo 
        FROM usuarios u 
        JOIN perfis p ON p.id = u.perfil_id 
@@ -199,6 +260,9 @@ async function updateUser(req, res) {
             deveTrocarSenha,
             id,
         ]);
+        if (Array.isArray(grupos)) {
+            await syncUserGroups(id, grupos);
+        }
         await (0, audit_js_1.logAudit)(req, req.user.id, 'edicao_usuario', 'usuarios', id, current, updated.rows[0]);
         return res.json({ user: updated.rows[0] });
     }

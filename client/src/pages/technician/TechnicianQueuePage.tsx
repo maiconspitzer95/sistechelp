@@ -85,7 +85,7 @@ export const TechnicianQueuePage: React.FC = () => {
     } catch (err) {
       console.error('Erro ao carregar estatísticas da fila:', err);
     }
-  }, []);
+  }, [selectedGroup]);
 
   // Carregar listas auxiliares
   const loadAuxData = useCallback(async () => {
@@ -116,6 +116,9 @@ export const TechnicianQueuePage: React.FC = () => {
 
         if (selectedStatusPill !== 'todos') {
           params.append('status', selectedStatusPill);
+        }
+        if (selectedGroup) {
+          params.append('grupo_id', selectedGroup);
         }
         if (selectedCategory) {
           params.append('categoria_id', selectedCategory);
@@ -152,6 +155,7 @@ export const TechnicianQueuePage: React.FC = () => {
     },
     [
       page,
+      selectedGroup,
       selectedStatusPill,
       selectedCategory,
       selectedPriority,
@@ -1079,7 +1083,7 @@ export const TechnicianQueuePage: React.FC = () => {
                 >
                   <option value="">Selecione o técnico responsável...</option>
                   {technicians
-                    .filter((tec) => tec.id !== transferTicket.tecnico_id)
+                    .filter((tec) => tec.id !== transferTicket.tecnico_id && (!transferTicket.grupo_atendimento_id || !Array.isArray(tec.equipe_ids) || tec.equipe_ids.includes(transferTicket.grupo_atendimento_id)))
                     .map((tec) => (
                       <option key={tec.id} value={tec.id}>
                         {tec.nome} ({tec.setor_sigla || tec.perfil_nome})

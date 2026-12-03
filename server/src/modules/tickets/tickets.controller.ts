@@ -7,14 +7,26 @@ import { query } from '../../config/database.js';
 import { AuthRequest } from '../../middlewares/auth.js';
 import { generateProtocol } from '../../utils/protocol.js';
 import { logAudit } from '../../utils/audit.js';
-import { getSocketIO } from '../../config/socket.js';
+import { getSocketIO, emitQueueUpdated } from '../../config/socket.js';
 import { getUserGroupPermissions } from '../groups/groups.controller.js';
+
+function canAccessStaffQueue(user: { perfil_codigo: string; pode_atender: boolean }): boolean {
+  return (
+    user.perfil_codigo === 'master' ||
+    Boolean(user.pode_atender) ||
+    ['tecnico', 'gestor'].includes(user.perfil_codigo)
+  );
+}
 
 // 1. Estatísticas da Fila Geral de Chamados por Grupo
 export async function getQueueStats(req: AuthRequest, res: Response) {
   try {
     const user = req.user!;
     const { grupo_id } = req.query;
+
+    if (!canAccessStaffQueue(user)) {
+      return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+    }
 
     const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
 
@@ -72,6 +84,9 @@ export async function getQueueStats(req: AuthRequest, res: Response) {
 export async function getMyAssignedStats(req: AuthRequest, res: Response) {
   try {
     const user = req.user!;
+    if (!canAccessStaffQueue(user)) {
+      return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+    }
     const statsSql = `
       SELECT
         COUNT(*) FILTER (WHERE c.tecnico_id = $1 AND c.status = 'em_atendimento') as meus_em_atendimento,
@@ -266,8 +281,8 @@ export async function listTickets(req: AuthRequest, res: Response) {
       WHERE 1=1
     `;
 
-    // Regra de perfil: Colaborador vê apenas seus próprios chamados
-    if (user.perfil_codigo === 'colaborador' || apenas_meus === 'true') {
+    // Regra de perfil: Colaborador comum (sem permissão de atendimento) ou aba Meus Chamados vê apenas seus próprios chamados
+    if (!canAccessStaffQueue(user) || apenas_meus === 'true') {
       filterParams.push(user.id);
       baseSql += ` AND c.solicitante_id = $${filterParams.length}`;
     } else {
@@ -434,13 +449,13 @@ export async function getTicket(req: AuthRequest, res: Response) {
 
     const ticket = result.rows[0];
 
-    // Regra 1: Se for colaborador, só pode visualizar o seu próprio chamado
-    if (user.perfil_codigo === 'colaborador' && ticket.solicitante_id !== user.id) {
+    // Regra 1: Se for colaborador comum (sem permissão de atendimento), só pode visualizar o seu próprio chamado
+    if (!canAccessStaffQueue(user) && ticket.solicitante_id !== user.id) {
       return res.status(403).json({ error: 'Você não possui permissão para visualizar este chamado' });
     }
 
     // Regra 2: Se for técnico/atendente e não for o próprio solicitante nem Master, deve pertencer ao grupo responsável ou ser o técnico atribuído
-    if (user.perfil_codigo !== 'colaborador' && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
+    if (canAccessStaffQueue(user) && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       const isAssigned = ticket.tecnico_id === user.id;
       const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
@@ -553,6 +568,11 @@ export async function createTicket(req: AuthRequest, res: Response) {
       return res.status(400).json({ error: 'Categoria inválida' });
     }
     const cat = catRes.rows[0];
+
+    if (!cat.grupo_atendimento_id) {
+      cleanupUploadedFiles(files);
+      return res.status(400).json({ error: 'Categoria sem grupo de atendimento configurado' });
+    }
 
     const isLoginRequest = cat.slug === 'solicitar-login' || (Array.isArray(colaboradores_acesso) && colaboradores_acesso.length > 0);
     const isRelatorioRequest = cat.slug === 'relatorio';
@@ -850,16 +870,16 @@ export async function createTicket(req: AuthRequest, res: Response) {
       categoria: cat.slug,
     });
 
-    // Transmissão via Socket.IO para atualizar as filas dos atendentes
-    const io = getSocketIO();
-    if (io) {
-      io.emit('queue_updated', {
+    // Transmissão via Socket.IO restrita ao grupo responsável, Master e solicitante
+    emitQueueUpdated(
+      {
         action: 'novo_chamado',
         ticketId: ticket.id,
         grupo_id: cat.grupo_atendimento_id,
         categoria_slug: cat.slug,
-      });
-    }
+      },
+      { grupoId: cat.grupo_atendimento_id, userIds: [user.id] }
+    );
 
     return res.status(201).json({ ticket });
   } catch (error) {
@@ -889,6 +909,10 @@ export async function assignTicket(req: AuthRequest, res: Response) {
     const ticket = ticketRes.rows[0];
 
     // Validação de Permissão de Grupo: Atendentes só podem assumir chamados do seu grupo
+    if (!canAccessStaffQueue(user)) {
+      return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+    }
+
     if (user.perfil_codigo !== 'master') {
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       if (!ticket.grupo_atendimento_id || !perms.groupIds.includes(ticket.grupo_atendimento_id)) {
@@ -945,16 +969,19 @@ export async function assignTicket(req: AuthRequest, res: Response) {
 
       await logAudit(req, user.id, 'assumir_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: user.id });
 
-      const io = getSocketIO();
-      if (io) {
-        io.emit('queue_updated', {
+      emitQueueUpdated(
+        {
           action: 'assumir',
           ticketId: id,
           grupo_id: ticket.grupo_atendimento_id,
           tecnico_id: user.id,
           tecnico_nome: tecNome,
           status: novoStatus,
-        });
+        },
+        { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, user.id] }
+      );
+      const io = getSocketIO();
+      if (io) {
         io.to(`ticket_${id}`).emit('new_message', {
           chamado_id: id,
           tipo: 'sistema',
@@ -969,11 +996,29 @@ export async function assignTicket(req: AuthRequest, res: Response) {
       });
     } else {
       // TRANSFERIR CHAMADO
-      const targetRes = await query('SELECT id, nome FROM usuarios WHERE id = $1 AND ativo = true', [tecnico_id]);
+      const targetRes = await query(
+        `SELECT u.id, u.nome, u.pode_atender, p.codigo as perfil_codigo
+         FROM usuarios u
+         JOIN perfis p ON p.id = u.perfil_id
+         WHERE u.id = $1 AND u.ativo = true`,
+        [tecnico_id]
+      );
       if (targetRes.rows.length === 0) {
         return res.status(404).json({ error: 'Atendente de destino não encontrado' });
       }
       const targetTec = targetRes.rows[0];
+
+      if (!targetTec.pode_atender && !['master', 'gestor', 'tecnico'].includes(targetTec.perfil_codigo)) {
+        return res.status(400).json({ error: 'O usuário de destino não possui permissão de atendimento' });
+      }
+
+      // Validar que o técnico de destino pertence ao mesmo grupo do chamado (exceto Master)
+      if (targetTec.perfil_codigo !== 'master' && ticket.grupo_atendimento_id) {
+        const targetPerms = await getUserGroupPermissions(targetTec.id, targetTec.perfil_codigo);
+        if (!targetPerms.groupIds.includes(ticket.grupo_atendimento_id)) {
+          return res.status(400).json({ error: 'O técnico de destino não pertence ao grupo de atendimento deste chamado' });
+        }
+      }
 
       const updateRes = await query(
         `UPDATE chamados
@@ -1009,16 +1054,24 @@ export async function assignTicket(req: AuthRequest, res: Response) {
 
       await logAudit(req, user.id, 'transferir_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: tecnico_id, motivo });
 
-      const io = getSocketIO();
-      if (io) {
-        io.emit('queue_updated', {
+      emitQueueUpdated(
+        {
           action: 'transferir',
           ticketId: id,
           grupo_id: ticket.grupo_atendimento_id,
           tecnico_id: targetTec.id,
+          tecnico_anterior_id: ticket.tecnico_id,
+          tecnico_novo_id: targetTec.id,
           tecnico_nome: targetTec.nome,
           status: ticket.status,
-        });
+        },
+        {
+          grupoId: ticket.grupo_atendimento_id,
+          userIds: [ticket.solicitante_id, ticket.tecnico_id, targetTec.id],
+        }
+      );
+      const io = getSocketIO();
+      if (io) {
         io.to(`ticket_${id}`).emit('new_message', {
           chamado_id: id,
           tipo: 'sistema',
@@ -1070,6 +1123,10 @@ export async function updateTicketStatus(req: AuthRequest, res: Response) {
     const ticket = ticketRes.rows[0];
 
     // Validação de acesso por grupo
+    if (!canAccessStaffQueue(user) && ticket.solicitante_id !== user.id) {
+      return res.status(403).json({ error: 'Acesso negado para modificar este chamado' });
+    }
+
     if (user.perfil_codigo !== 'master' && ticket.solicitante_id !== user.id) {
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       const isAssigned = ticket.tecnico_id === user.id;
@@ -1096,14 +1153,18 @@ export async function updateTicketStatus(req: AuthRequest, res: Response) {
       [id, user.id, `Status do chamado atualizado para: ${status.replace('_', ' ').toUpperCase()}`]
     );
 
-    const io = getSocketIO();
-    if (io) {
-      io.emit('queue_updated', {
+    emitQueueUpdated(
+      {
         action: 'status_mudanca',
         ticketId: id,
         grupo_id: ticket.grupo_atendimento_id,
+        tecnico_id: ticket.tecnico_id,
         status,
-      });
+      },
+      { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, ticket.tecnico_id] }
+    );
+    const io = getSocketIO();
+    if (io) {
       io.to(`ticket_${id}`).emit('new_message', {
         chamado_id: id,
         tipo: 'status_mudanca',
@@ -1140,6 +1201,10 @@ export async function resolveTicket(req: AuthRequest, res: Response) {
     }
     const ticket = ticketRes.rows[0];
 
+    if (!canAccessStaffQueue(user)) {
+      return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+    }
+
     if (user.perfil_codigo !== 'master') {
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       const isAssigned = ticket.tecnico_id === user.id;
@@ -1174,14 +1239,18 @@ export async function resolveTicket(req: AuthRequest, res: Response) {
       [ticket.solicitante_id, id, ticket.protocolo]
     );
 
-    const io = getSocketIO();
-    if (io) {
-      io.emit('queue_updated', {
+    emitQueueUpdated(
+      {
         action: 'status_mudanca',
         ticketId: id,
         grupo_id: ticket.grupo_atendimento_id,
+        tecnico_id: ticket.tecnico_id,
         status: 'resolvido',
-      });
+      },
+      { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, ticket.tecnico_id] }
+    );
+    const io = getSocketIO();
+    if (io) {
       io.to(`ticket_${id}`).emit('new_message', {
         chamado_id: id,
         tipo: 'sistema',
@@ -1211,8 +1280,8 @@ export async function completeTicket(req: AuthRequest, res: Response) {
     }
     const ticket = ticketRes.rows[0];
 
-    // O solicitante, gestor ou master pode concluir
-    if (user.perfil_codigo === 'colaborador' && ticket.solicitante_id !== user.id) {
+    // O solicitante, gestor do grupo ou master pode concluir
+    if (!canAccessStaffQueue(user) && ticket.solicitante_id !== user.id) {
       return res.status(403).json({ error: 'Você só pode concluir os seus próprios chamados' });
     }
 
@@ -1238,14 +1307,18 @@ export async function completeTicket(req: AuthRequest, res: Response) {
       [id, user.id, ticket.status]
     );
 
-    const io = getSocketIO();
-    if (io) {
-      io.emit('queue_updated', {
+    emitQueueUpdated(
+      {
         action: 'status_mudanca',
         ticketId: id,
         grupo_id: ticket.grupo_atendimento_id,
+        tecnico_id: ticket.tecnico_id,
         status: 'concluido',
-      });
+      },
+      { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, ticket.tecnico_id] }
+    );
+    const io = getSocketIO();
+    if (io) {
       io.to(`ticket_${id}`).emit('new_message', {
         chamado_id: id,
         tipo: 'sistema',
@@ -1293,13 +1366,18 @@ export async function getTicketAttachment(req: AuthRequest, res: Response) {
     const isSolicitante = anexo.solicitante_id === user.id;
 
     if (!isMaster && !isSolicitante) {
+      if (!canAccessStaffQueue(user)) {
+        return res.status(403).json({
+          error: 'Acesso negado: você não possui permissão para acessar este anexo',
+        });
+      }
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       const isAssigned = anexo.tecnico_id === user.id;
       const inGroup = anexo.grupo_atendimento_id && perms.groupIds.includes(anexo.grupo_atendimento_id);
 
       if (!isAssigned && !inGroup) {
         return res.status(403).json({
-          error: 'Acesso negado: anexos restritos aos atendentes autorizados de Comunicação e Marketing ou solicitante',
+          error: 'Acesso negado: este anexo pertence a outro grupo de atendimento',
         });
       }
     }

@@ -16,13 +16,15 @@ export async function listMessages(req: AuthRequest, res: Response) {
     }
     const ticket = ticketRes.rows[0];
 
-    // Regra 1: Colaborador só pode ver mensagens dos seus próprios chamados
-    if (user.perfil_codigo === 'colaborador' && ticket.solicitante_id !== user.id) {
+    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'gestor'].includes(user.perfil_codigo);
+
+    // Regra 1: Colaborador comum só pode ver mensagens dos seus próprios chamados
+    if (!isStaff && ticket.solicitante_id !== user.id) {
       return res.status(403).json({ error: 'Acesso negado a este chamado' });
     }
 
     // Regra 2: Atendentes só podem ver chamados do seu grupo ou atribuídos a eles
-    if (user.perfil_codigo !== 'colaborador' && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
+    if (isStaff && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       const isAssigned = ticket.tecnico_id === user.id;
       const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
@@ -31,7 +33,7 @@ export async function listMessages(req: AuthRequest, res: Response) {
       }
     }
 
-    // Se for colaborador, NUNCA carregar notas internas
+    // Se for colaborador comum, NUNCA carregar notas internas
     let sql = `
       SELECT m.id, m.chamado_id, m.conteudo, m.tipo, m.eh_nota_interna, m.lida, m.created_at,
              u.id as autor_id, u.nome as autor_nome, u.cargo as autor_cargo,
@@ -43,7 +45,7 @@ export async function listMessages(req: AuthRequest, res: Response) {
     `;
     const params: any[] = [chamadoId];
 
-    if (user.perfil_codigo === 'colaborador') {
+    if (!isStaff) {
       sql += ' AND m.eh_nota_interna = false';
     }
 
@@ -90,12 +92,14 @@ export async function sendMessage(req: AuthRequest, res: Response) {
     }
     const ticket = ticketRes.rows[0];
 
+    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'gestor'].includes(user.perfil_codigo);
+
     // Validação de acesso por grupo
-    if (user.perfil_codigo === 'colaborador' && ticket.solicitante_id !== user.id) {
+    if (!isStaff && ticket.solicitante_id !== user.id) {
       return res.status(403).json({ error: 'Acesso negado a este chamado' });
     }
 
-    if (user.perfil_codigo !== 'colaborador' && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
+    if (isStaff && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
       const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
       const isAssigned = ticket.tecnico_id === user.id;
       const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
@@ -104,9 +108,9 @@ export async function sendMessage(req: AuthRequest, res: Response) {
       }
     }
 
-    // Impedir que colaborador envie nota interna
+    // Impedir que colaborador comum envie nota interna
     const isNota = Boolean(eh_nota_interna);
-    if (isNota && user.perfil_codigo === 'colaborador') {
+    if (isNota && !isStaff) {
       return res.status(403).json({ error: 'Colaboradores não têm permissão para criar notas internas' });
     }
 

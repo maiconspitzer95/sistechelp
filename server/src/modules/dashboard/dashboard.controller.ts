@@ -112,6 +112,12 @@ export async function getDashboardOverview(req: AuthRequest, res: Response) {
     `, params);
 
     // 6. Produtividade individual dos atendentes do(s) grupo(s)
+    const techJoinFilter = grupo_id
+      ? 'AND c.grupo_atendimento_id = $1'
+      : perms.isMaster
+        ? ''
+        : 'AND c.grupo_atendimento_id = ANY($1::uuid[])';
+
     const techProductivityRes = await query(`
       SELECT
         u.id, u.nome, u.cargo,
@@ -123,7 +129,7 @@ export async function getDashboardOverview(req: AuthRequest, res: Response) {
         ROUND(AVG(av.nota)::numeric, 1) as media_avaliacao
       FROM usuarios u
       JOIN perfis p ON p.id = u.perfil_id
-      LEFT JOIN chamados c ON c.tecnico_id = u.id ${grupo_id ? `AND c.grupo_atendimento_id = '${grupo_id}'` : ''}
+      LEFT JOIN chamados c ON c.tecnico_id = u.id ${techJoinFilter}
       LEFT JOIN avaliacoes av ON av.chamado_id = c.id
       ${techWhereClause}
       GROUP BY u.id, u.nome, u.cargo

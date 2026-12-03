@@ -23,6 +23,7 @@ export const UsersManagementPage: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
+  const [groups, setGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filtros e Busca
@@ -51,6 +52,7 @@ export const UsersManagementPage: React.FC = () => {
     cargo: '',
     pode_atender: false,
     ativo: true,
+    grupos: [] as Array<{ equipe_id: string; papel: 'atendente' | 'gestor' }>,
   });
 
   // Modal de Redefinição de Senha
@@ -69,11 +71,12 @@ export const UsersManagementPage: React.FC = () => {
 
   const loadAuxData = async () => {
     try {
-      const [secRes, profRes] = await Promise.all([api.getSectors(true), api.getProfiles()]);
+      const [secRes, profRes, grpRes] = await Promise.all([api.getSectors(true), api.getProfiles(), api.getGroups()]);
       setSectors(secRes.sectors || []);
       setProfiles(profRes.profiles || []);
+      setGroups(grpRes.groups || []);
     } catch (err) {
-      console.error('Erro ao carregar setores/perfis:', err);
+      console.error('Erro ao carregar setores/perfis/grupos:', err);
     }
   };
 
@@ -120,12 +123,19 @@ export const UsersManagementPage: React.FC = () => {
       cargo: '',
       pode_atender: false,
       ativo: true,
+      grupos: [],
     });
     setShowModal(true);
   };
 
   const handleOpenEdit = (u: any) => {
     setEditingUserId(u.id);
+    const userGroups = Array.isArray(u.equipes)
+      ? u.equipes.map((eq: any) => ({
+          equipe_id: eq.id,
+          papel: eq.papel === 'gestor' ? 'gestor' : 'atendente',
+        }))
+      : [];
     setFormData({
       nome: u.nome,
       re: u.re,
@@ -137,8 +147,28 @@ export const UsersManagementPage: React.FC = () => {
       cargo: u.cargo || '',
       pode_atender: Boolean(u.pode_atender),
       ativo: Boolean(u.ativo),
+      grupos: userGroups,
     });
     setShowModal(true);
+  };
+
+  const toggleFormGroup = (equipeId: string) => {
+    setFormData((prev) => {
+      const exists = prev.grupos.find((g) => g.equipe_id === equipeId);
+      if (exists) {
+        return { ...prev, grupos: prev.grupos.filter((g) => g.equipe_id !== equipeId) };
+      }
+      const selectedProfile = profiles.find((p) => p.id === prev.perfil_id);
+      const defaultPapel = selectedProfile?.codigo === 'gestor' ? 'gestor' : 'atendente';
+      return { ...prev, grupos: [...prev.grupos, { equipe_id: equipeId, papel: defaultPapel }] };
+    });
+  };
+
+  const setFormGroupRole = (equipeId: string, papel: 'atendente' | 'gestor') => {
+    setFormData((prev) => ({
+      ...prev,
+      grupos: prev.grupos.map((g) => (g.equipe_id === equipeId ? { ...g, papel } : g)),
+    }));
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -362,6 +392,28 @@ export const UsersManagementPage: React.FC = () => {
                       >
                         {u.perfil_nome}
                       </span>
+                      {Array.isArray(u.equipes) && u.equipes.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {u.equipes.map((eq: any) => (
+                            <span
+                              key={eq.id}
+                              className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200"
+                              title={`Papel no grupo: ${eq.papel}`}
+                            >
+                              {eq.nome} ({eq.papel === 'gestor' ? 'Gestor' : 'Atendente'})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {u.perfil_codigo !== 'master' &&
+                        (u.pode_atender || ['tecnico', 'gestor'].includes(u.perfil_codigo)) &&
+                        (!Array.isArray(u.equipes) || u.equipes.length === 0 || !u.pode_atender) && (
+                          <div className="text-[10px] font-semibold text-rose-600 mt-1">
+                            {!Array.isArray(u.equipes) || u.equipes.length === 0
+                              ? 'Vínculo incompleto: sem grupo de atendimento'
+                              : 'Vínculo incompleto: atendimento desabilitado'}
+                          </div>
+                        )}
                     </td>
                     <td className="py-3 px-4 text-slate-600">
                       {u.setor_nome ? (
@@ -585,6 +637,46 @@ export const UsersManagementPage: React.FC = () => {
                   placeholder="nome@santacasadepelotas.com.br"
                   className="w-full border rounded-xl p-2 text-xs"
                 />
+              </div>
+
+              <div className="space-y-2 pt-2 border-t">
+                <label className="block text-xs font-bold text-slate-700">
+                  Grupos de Atendimento Autorizados
+                </label>
+                <div className="space-y-1.5 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                  {groups.length === 0 ? (
+                    <span className="text-[11px] text-slate-400">Nenhum grupo disponível</span>
+                  ) : (
+                    groups.map((grp: any) => {
+                      const selected = formData.grupos.find((g) => g.equipe_id === grp.id);
+                      return (
+                        <div key={grp.id} className="flex items-center justify-between gap-2">
+                          <label className="flex items-center space-x-2 text-xs text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selected)}
+                              onChange={() => toggleFormGroup(grp.id)}
+                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                            />
+                            <span className="font-medium">{grp.nome}</span>
+                          </label>
+                          {selected && (
+                            <select
+                              value={selected.papel}
+                              onChange={(e) =>
+                                setFormGroupRole(grp.id, e.target.value === 'gestor' ? 'gestor' : 'atendente')
+                              }
+                              className="border border-slate-200 rounded-lg px-2 py-1 text-[11px] bg-white"
+                            >
+                              <option value="atendente">Atendente</option>
+                              <option value="gestor">Gestor do Grupo</option>
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
 
               <div className="space-y-2 pt-2 border-t">

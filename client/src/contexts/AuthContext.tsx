@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
 import { api } from '../services/api';
+import { resetSocket, getSocket } from '../services/socket';
 
 interface AuthContextType {
   user: User | null;
@@ -40,12 +41,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (loginOrRe: string, senha: string) => {
     const data = await api.login({ loginOrRe, senha });
     localStorage.setItem('sistech_token', data.token);
+    resetSocket();
+    getSocket();
     setToken(data.token);
     setUser(data.user);
   };
 
   const logout = () => {
     localStorage.removeItem('sistech_token');
+    resetSocket();
     setToken(null);
     setUser(null);
   };

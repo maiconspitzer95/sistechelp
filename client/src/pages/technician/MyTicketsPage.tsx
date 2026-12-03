@@ -656,10 +656,16 @@ export const MyTicketsPage: React.FC = () => {
                 >
                   <option value="">Selecione o técnico responsável...</option>
                   {technicians
-                    .filter((tec) => tec.id !== user?.id)
+                    .filter(
+                      (tec) =>
+                        tec.id !== user?.id &&
+                        (!transferTicket.grupo_atendimento_id ||
+                          !Array.isArray(tec.equipe_ids) ||
+                          tec.equipe_ids.includes(transferTicket.grupo_atendimento_id))
+                    )
                     .map((tec) => (
                       <option key={tec.id} value={tec.id}>
-                        {tec.nome} ({tec.setor_sigla || tec.perfil_nome})
+                        {tec.nome} {tec.setor_nome ? `(${tec.setor_nome})` : ''}
                       </option>
                     ))}
                 </select>
