@@ -81,6 +81,13 @@ export const CollaboratorTicketsPage: React.FC = () => {
             Acompanhe o status e converse diretamente com as equipes da Santa Casa
           </p>
         </div>
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+        <button
+          onClick={() => navigate('/collaborator/dev-requests')}
+          className="flex items-center space-x-2 px-4 py-2.5 bg-white hover:bg-slate-50 text-purple-700 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+        >
+          <span>Solicitações de Desenvolvimento</span>
+        </button>
         <button
           onClick={() => navigate('/tickets/new')}
           className="flex items-center space-x-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-600/30 transition self-start sm:self-auto cursor-pointer"
@@ -88,6 +95,7 @@ export const CollaboratorTicketsPage: React.FC = () => {
           <PlusCircle className="w-4 h-4" />
           <span>Novo Chamado</span>
         </button>
+        </div>
       </div>
 
       {/* Barra de Filtros e Busca */}

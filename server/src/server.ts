@@ -22,6 +22,7 @@ import auditRoutes from './modules/audit/audit.routes.js';
 import groupsRoutes from './modules/groups/groups.routes.js';
 import formsRoutes from './modules/forms/forms.routes.js';
 import extensionsRoutes from './modules/extensions/extensions.routes.js';
+import devRoutes from './modules/dev/dev.routes.js';
 
 export const app = express();
 export const server = http.createServer(app);
@@ -46,6 +47,7 @@ if (!fs.existsSync(uploadsPath)) {
 const attachmentsPath = path.join(uploadsPath, 'attachments');
 if (!fs.existsSync(attachmentsPath)) { try { fs.mkdirSync(attachmentsPath, { recursive: true }); } catch (e) {} }
 app.use('/uploads/attachments', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
+app.use('/uploads/dev', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
 app.use('/uploads', express.static(uploadsPath));
 
 // Health check para monitoramento do Windows Server e PM2
@@ -86,6 +88,7 @@ app.use('/api/audit', auditRoutes);
 app.use('/api/groups', groupsRoutes);
 app.use('/api/forms', formsRoutes);
 app.use('/api/extensions', extensionsRoutes);
+app.use('/api/dev', devRoutes);
 
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 app.use('/api', (req, res) => {

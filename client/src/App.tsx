@@ -20,6 +20,13 @@ import { GroupsManagementPage } from './pages/admin/GroupsManagementPage';
 import { FormsManagementPage } from './pages/admin/FormsManagementPage';
 import { ExtensionsManagementPage } from './pages/admin/ExtensionsManagementPage';
 import { KnowledgeBasePage } from './pages/knowledge/KnowledgeBasePage';
+import { DevOverviewPage, DevQueuePage, DevMyProjectsPage, DevTeamPage, DevBacklogPage, DevDeliveredPage } from './pages/dev/DevLists';
+import { DevNewProjectPage } from './pages/dev/DevProjectForm';
+import { DevProjectPage } from './pages/dev/DevProjectPage';
+import { DevKanbanPage, DevAgendaPage } from './pages/dev/DevPlanning';
+import { DevHoursPage, DevSystemsPage, DevSystemPage, DevIndicatorsPage } from './pages/dev/DevCatalog';
+import { DevConfigPage } from './pages/dev/DevConfig';
+import { MyDevRequestsPage, DevRequestDetailPage } from './pages/dev/DevRequests';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -80,6 +87,25 @@ export function App() {
             <Route path="admin/stock-permissions" element={<StockPermissions />} />
             {/* Base de Conhecimento */}
             <Route path="knowledge" element={<KnowledgeBasePage />} />
+
+            {/* Gestão de Desenvolvimento */}
+            <Route path="dev" element={<DevOverviewPage />} />
+            <Route path="dev/novo" element={<DevNewProjectPage />} />
+            <Route path="dev/fila" element={<DevQueuePage />} />
+            <Route path="dev/meus" element={<DevMyProjectsPage />} />
+            <Route path="dev/equipe" element={<DevTeamPage />} />
+            <Route path="dev/backlog" element={<DevBacklogPage />} />
+            <Route path="dev/kanban" element={<DevKanbanPage />} />
+            <Route path="dev/agenda" element={<DevAgendaPage />} />
+            <Route path="dev/atividades" element={<DevHoursPage />} />
+            <Route path="dev/sistemas" element={<DevSystemsPage />} />
+            <Route path="dev/sistemas/:id" element={<DevSystemPage />} />
+            <Route path="dev/entregues" element={<DevDeliveredPage />} />
+            <Route path="dev/indicadores" element={<DevIndicatorsPage />} />
+            <Route path="dev/projetos/:id" element={<DevProjectPage />} />
+            <Route path="dev/config" element={<DevConfigPage />} />
+            <Route path="collaborator/dev-requests" element={<MyDevRequestsPage />} />
+            <Route path="collaborator/dev-requests/:id" element={<DevRequestDetailPage />} />
 
             {/* Administração */}
             <Route path="admin/users" element={<UsersManagementPage />} />

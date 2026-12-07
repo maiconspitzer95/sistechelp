@@ -17,14 +17,29 @@ import {
   HelpCircle,
   Layers,
   PhoneCall,
+  Code2,
+  ChevronDown,
+  LayoutDashboard,
+  FilePlus2,
+  ListTodo,
+  Columns3,
+  CalendarDays,
+  Clock,
+  Server,
+  PackageCheck,
+  Settings2,
 } from 'lucide-react';
+import { useDevAccess } from '../../pages/dev/useDevAccess';
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
   const [stockAccess,setStockAccess]=useState(false);
   useEffect(()=>{apiRequest('/stock/permissions').then(r=>setStockAccess(r.permissions.includes('visualizar'))).catch(()=>setStockAccess(false));},[user]);
   const permissoes = Array.isArray(user?.permissoes) ? user.permissoes : [];
-  
+  const devPerms = useDevAccess(user?.id);
+  const [devOpen, setDevOpen] = useState(() => localStorage.getItem('sic_menu_dev') !== 'fechado');
+  const toggleDev = () => { setDevOpen((v) => { localStorage.setItem('sic_menu_dev', v ? 'fechado' : 'aberto'); return !v; }); };
+
   const isMaster = user?.perfil_codigo === 'master' || permissoes.includes('*');
   const isGestor =
     isMaster ||
@@ -120,7 +135,36 @@ export const Sidebar: React.FC = () => {
           </div>
         )}
 
+
+        {/* Gestão de Desenvolvimento (seção recolhível, conforme permissões do módulo) */}
+        {devPerms.visualizar && (
+          <div>
+            <button type="button" onClick={toggleDev} aria-expanded={devOpen}
+              className="w-full px-3 mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-300">
+              <span className="flex items-center gap-1.5"><Code2 className="w-3.5 h-3.5" />Desenvolvimento</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${devOpen ? '' : '-rotate-90'}`} />
+            </button>
+            {devOpen && (
+              <nav className="space-y-1">
+                <NavLink to="/dev" end className={linkClass}><LayoutDashboard className="w-4 h-4 text-cyan-400" /><span>Visão Geral</span></NavLink>
+                {devPerms.cadastrar && <NavLink to="/dev/novo" className={linkClass}><FilePlus2 className="w-4 h-4 text-emerald-400" /><span>Cadastrar Projeto</span></NavLink>}
+                <NavLink to="/dev/fila" className={linkClass}><ListTodo className="w-4 h-4 text-blue-400" /><span>Fila de Projetos</span></NavLink>
+                <NavLink to="/dev/meus" className={linkClass}><UserCheck className="w-4 h-4 text-cyan-400" /><span>Meus Projetos</span></NavLink>
+                {devPerms.ver_equipe && <NavLink to="/dev/equipe" className={linkClass}><Users className="w-4 h-4 text-violet-400" /><span>Projetos da Equipe</span></NavLink>}
+                <NavLink to="/dev/backlog" className={linkClass}><Layers className="w-4 h-4 text-amber-400" /><span>Backlog</span></NavLink>
+                <NavLink to="/dev/kanban" className={linkClass}><Columns3 className="w-4 h-4 text-blue-400" /><span>Quadro Kanban</span></NavLink>
+                <NavLink to="/dev/agenda" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Agenda de Reuniões</span></NavLink>
+                <NavLink to="/dev/atividades" className={linkClass}><Clock className="w-4 h-4 text-emerald-400" /><span>Registro de Atividades</span></NavLink>
+                <NavLink to="/dev/sistemas" className={linkClass}><Server className="w-4 h-4 text-cyan-400" /><span>Catálogo de Sistemas</span></NavLink>
+                <NavLink to="/dev/entregues" className={linkClass}><PackageCheck className="w-4 h-4 text-emerald-400" /><span>Projetos Entregues</span></NavLink>
+                {devPerms.indicadores && <NavLink to="/dev/indicadores" className={linkClass}><BarChart3 className="w-4 h-4 text-amber-400" /><span>Indicadores</span></NavLink>}
+              </nav>
+            )}
+          </div>
+        )}
+
         {stockAccess && <NavLink to="/stock" className={linkClass}><Package className="w-4 h-4 text-cyan-400"/><span>Estoque</span></NavLink>}
+        {!isMaster && devPerms.configurar && <NavLink to="/dev/config" className={linkClass}><Settings2 className="w-4 h-4 text-cyan-400"/><span>Configurações do Desenvolvimento</span></NavLink>}
         {/* Sessão Administrativa */}
         {isGestor && (
           <div>
@@ -139,6 +183,7 @@ export const Sidebar: React.FC = () => {
               {isMaster && (
                 <>
                   <NavLink to="/admin/stock-permissions" className={linkClass}><ShieldCheck className="w-4 h-4 text-cyan-400"/><span>Permissões de Estoque</span></NavLink>
+                  <NavLink to="/dev/config" className={linkClass}><Settings2 className="w-4 h-4 text-cyan-400"/><span>Permissões de Desenvolvimento</span></NavLink>
                   <NavLink to="/admin/forms" className={linkClass}>
                     <Layers className="w-4 h-4 text-cyan-400" />
                     <span>Configuração dos Formulários</span>

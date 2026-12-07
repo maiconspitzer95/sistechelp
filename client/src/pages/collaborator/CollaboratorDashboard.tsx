@@ -298,6 +298,13 @@ export const CollaboratorDashboard: React.FC = () => {
             <Clock className="w-4 h-4 text-blue-600" />
             <h2 className="text-sm font-bold text-slate-800">Meus Chamados Recentes</h2>
           </div>
+          <div className="flex items-center gap-4">
+          <button
+            onClick={() => navigate('/collaborator/dev-requests')}
+            className="text-xs font-semibold text-purple-600 hover:text-purple-800 hover:underline cursor-pointer"
+          >
+            Solicitações de Desenvolvimento
+          </button>
           <button
             onClick={() => navigate('/collaborator/tickets')}
             className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline flex items-center space-x-1 cursor-pointer"
@@ -305,6 +312,7 @@ export const CollaboratorDashboard: React.FC = () => {
             <span>Ver todos</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
+          </div>
         </div>
 
         {loading ? (

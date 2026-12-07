@@ -79,6 +79,7 @@ if (!fs.existsSync(uploadsPath)) {
 const attachmentsPath = path.join(uploadsPath, 'attachments');
 if (!fs.existsSync(attachmentsPath)) { try { fs.mkdirSync(attachmentsPath, { recursive: true }); } catch (e) {} }
 app.use('/uploads/attachments', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
+app.use('/uploads/dev', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
 app.use('/uploads', express.static(uploadsPath));
 
 // 5. Rota de Health Check para monitoramento (Windows Server, PM2, Zabbix, etc.)
@@ -134,6 +135,7 @@ try {
   app.use('/api/groups', groupsRoutes);
   app.use('/api/forms', formsRoutes);
   app.use('/api/extensions', extensionsRoutes);
+  app.use('/api/dev', require('./server/dist/modules/dev/dev.routes.js').default);
 } catch (routeErr) {
   console.error('❌ Erro ao carregar rotas da API:', routeErr.message);
 }

@@ -1,4 +1,5 @@
 import { OrderForm } from '../stock/OrderForm';
+import { DevRequestForm } from '../dev/DevRequests';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -448,7 +449,7 @@ export const NewTicketPage: React.FC = () => {
       )}
 
       {/* Formulário Principal */}
-      {selectedCatSlug === 'pedidos' ? <OrderForm /> : <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6">
+      {selectedCatSlug === 'pedidos' ? <OrderForm /> : selectedCatSlug === 'novo-programa' ? <DevRequestForm /> : <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6">
         <div className="border-b border-slate-100 pb-4">
           <h2 className="text-base font-bold text-slate-800">
             Formulário de {currentCategory?.nome}

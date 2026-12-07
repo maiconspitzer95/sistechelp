@@ -21,7 +21,9 @@
     "stock:migrate": "node scripts/migrate-stock.js",
     "stock:test": "npm run server:build && node scripts/test-stock.js",
     "stock:migrate:v2": "node scripts/migrate-stock-v2.js",
-    "stock:test:v2": "npm run server:build && node scripts/test-stock.js && node scripts/test-stock-v2.js"
+    "stock:test:v2": "npm run server:build && node scripts/test-stock.js && node scripts/test-stock-v2.js",
+    "dev:migrate": "node scripts/migrate-dev.js",
+    "dev:test": "npm run server:build && node scripts/test-dev.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

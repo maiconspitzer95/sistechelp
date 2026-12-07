@@ -6,10 +6,13 @@ import { SistechAssistantModal } from '../assistant/SistechAssistantModal';
 import { FirstAccessPasswordModal } from '../auth/FirstAccessPasswordModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasStaffOrManagementAccess } from '../../utils/permissions';
+import { useDevAccess } from '../../pages/dev/useDevAccess';
 
 export const AppLayout: React.FC = () => {
   const { user } = useAuth();
-  const showSidebar = hasStaffOrManagementAccess(user);
+  const devPerms = useDevAccess(user?.id);
+  // Usuários sem perfil técnico, mas autorizados no módulo de Desenvolvimento, também recebem o menu
+  const showSidebar = hasStaffOrManagementAccess(user) || Boolean(devPerms.visualizar);
 
   return (
     <div className="sic-app-bg flex h-screen overflow-hidden font-sans">
