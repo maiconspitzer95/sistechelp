@@ -29,6 +29,7 @@ const audit_routes_js_1 = __importDefault(require("./modules/audit/audit.routes.
 const groups_routes_js_1 = __importDefault(require("./modules/groups/groups.routes.js"));
 const forms_routes_js_1 = __importDefault(require("./modules/forms/forms.routes.js"));
 const extensions_routes_js_1 = __importDefault(require("./modules/extensions/extensions.routes.js"));
+const dev_routes_js_1 = __importDefault(require("./modules/dev/dev.routes.js"));
 exports.app = (0, express_1.default)();
 exports.server = http_1.default.createServer(exports.app);
 // Inicializar Socket.IO no mesmo servidor HTTP
@@ -55,6 +56,7 @@ if (!fs_1.default.existsSync(attachmentsPath)) {
     catch (e) { }
 }
 exports.app.use('/uploads/attachments', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
+exports.app.use('/uploads/dev', (req, res) => res.status(403).json({ error: 'Acesso direto bloqueado. Utilize os endpoints protegidos da API.' }));
 exports.app.use('/uploads', express_1.default.static(uploadsPath));
 // Health check para monitoramento do Windows Server e PM2
 exports.app.get('/api/health', async (req, res) => {
@@ -93,6 +95,7 @@ exports.app.use('/api/audit', audit_routes_js_1.default);
 exports.app.use('/api/groups', groups_routes_js_1.default);
 exports.app.use('/api/forms', forms_routes_js_1.default);
 exports.app.use('/api/extensions', extensions_routes_js_1.default);
+exports.app.use('/api/dev', dev_routes_js_1.default);
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 exports.app.use('/api', (req, res) => {
     res.status(404).json({ error: 'Endpoint não encontrado na API do SIC' });
