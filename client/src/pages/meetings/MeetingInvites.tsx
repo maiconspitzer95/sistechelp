@@ -19,7 +19,7 @@ export interface Invite {
   inicio: string; termino: string; pode_responder: boolean; em_andamento: boolean;
 }
 
-const invitesApi = {
+export const invitesApi = {
   list: (escopo: 'proximas' | 'todas' = 'proximas') => apiRequest<{ meetings: Invite[]; agora?: string }>(`/dev/invites?escopo=${escopo}`),
   get: (id: string) => apiRequest<{ meeting: Invite; historico: { resposta: string; justificativa: string | null; created_at: string }[] }>(`/dev/invites/${id}`),
   respond: (id: string, resposta: 'confirmado' | 'recusado', justificativa?: string) =>
@@ -134,55 +134,60 @@ export const RsvpButtons: React.FC<{ meeting: Invite; onDone: () => void; compac
 // -----------------------------------------------------------------------------
 // Seção "Próximas reuniões" (página principal do colaborador)
 // -----------------------------------------------------------------------------
-export const UpcomingMeetings: React.FC = () => {
-  const navigate = useNavigate();
-  const [rows, setRows] = useState<Invite[]>([]);
+/** Reuniões futuras (não canceladas, ainda não encerradas) para as quais o usuário foi convidado. */
+export function useUpcomingInvites() {
+  const [rows, setRows] = useState<Invite[] | null>(null);
   const [offset, setOffset] = useState(0);
   const load = useCallback(() => {
     invitesApi.list('proximas').then((r) => { setRows(r.meetings || []); if (r.agora) setOffset(new Date(r.agora).getTime() - Date.now()); }).catch(() => setRows([]));
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 5 * 60000); return () => clearInterval(t); }, [load]);
   const now = useNow(offset);
-  // Some da página quando a reunião termina, mesmo sem recarregar
-  const visible = rows.filter((m) => now < new Date(m.termino).getTime());
-  if (!visible.length) return null;
+  // Some quando a reunião termina, mesmo sem recarregar a página
+  const upcoming = (rows || []).filter((m) => m.situacao !== 'cancelada' && now < new Date(m.termino).getTime());
+  return { loaded: rows !== null, upcoming, now, reload: load };
+}
+
+/** Card de uma reunião: data, horário, local, contagem regressiva, situação e confirmação de presença. */
+export const MeetingCard: React.FC<{ m: Invite; now: number; onChange: () => void }> = ({ m, now, onChange }) => {
+  const navigate = useNavigate();
   return (
-    <section aria-labelledby="proximas-reunioes">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 id="proximas-reunioes" className="text-base font-bold text-slate-800 flex items-center gap-2"><CalendarDays className="w-4 h-4 text-blue-600" />Próximas reuniões</h2>
-          <p className="text-xs text-slate-500">Reuniões para as quais você foi convidado</p>
+    <article className={`sic-glass rounded-2xl p-5 flex flex-col gap-3 ${m.resposta === 'recusado' ? 'opacity-80' : ''}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="font-bold text-slate-800 text-sm leading-snug">{m.titulo}</h3>
+          <p className="text-xs text-slate-500 mt-0.5 truncate" title={m.projeto_titulo}>{m.projeto_titulo}</p>
         </div>
-        <Link to="/reunioes" className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-1">Ver todas<ArrowRight className="w-3.5 h-3.5" /></Link>
+        <span className="shrink-0 px-2 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold">{countdown(m, now)}</span>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {visible.map((m) => (
-          <article key={m.id} className={`sic-glass rounded-2xl p-5 flex flex-col gap-3 ${m.resposta === 'recusado' ? 'opacity-80' : ''}`}>
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="font-bold text-slate-800 text-sm leading-snug">{m.titulo}</h3>
-                <p className="text-xs text-slate-500 mt-0.5 truncate" title={m.projeto_titulo}>{m.projeto_titulo}</p>
-              </div>
-              <span className="shrink-0 px-2 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold">{countdown(m, now)}</span>
-            </div>
-            <ul className="text-xs text-slate-600 space-y-1">
-              <li className="flex items-center gap-1.5"><CalendarDays className="w-3.5 h-3.5 text-slate-400" />{fmtMeetingDate(m.data, true)}</li>
-              <li className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5 text-slate-400" />{fmtMeetingTime(m)}</li>
-              <li className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-slate-400" /><span className="truncate">{m.local || 'Local a definir'}</span></li>
-            </ul>
-            <div><ResponseBadge value={m.resposta} /></div>
-            <div className="mt-auto pt-3 border-t border-white/60 space-y-2">
-              <RsvpButtons meeting={m} onDone={load} compact />
-              <button type="button" onClick={() => navigate(`/reunioes/${m.id}`)} className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer">
-                Ver detalhes<ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </article>
-        ))}
+      <ul className="text-xs text-slate-600 space-y-1">
+        <li className="flex items-center gap-1.5"><CalendarDays className="w-3.5 h-3.5 text-slate-400" />{fmtMeetingDate(m.data, true)}</li>
+        <li className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5 text-slate-400" />{fmtMeetingTime(m)}</li>
+        <li className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-slate-400" /><span className="truncate">{m.local || 'Local a definir'}</span></li>
+      </ul>
+      <div><ResponseBadge value={m.resposta} /></div>
+      <div className="mt-auto pt-3 border-t border-white/60 space-y-2">
+        <RsvpButtons meeting={m} onDone={onChange} compact />
+        <button type="button" onClick={() => navigate(`/reunioes/${m.id}`)} className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer">
+          Ver detalhes<ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
-    </section>
+    </article>
   );
 };
+
+/** Resumo para o card "Minhas Reuniões" do portal. */
+export function summarizeInvites(upcoming: Invite[], now: number) {
+  const sorted = [...upcoming].sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime());
+  const next = sorted[0];
+  return {
+    total: sorted.length,
+    aguardando: sorted.filter((m) => m.resposta === 'aguardando').length,
+    next,
+    nextLabel: next ? `${fmtMeetingDate(next.data)} · ${fmtMeetingTime(next)}` : '',
+    countdown: next ? countdown(next, now) : '',
+  };
+}
 
 // -----------------------------------------------------------------------------
 // Página de detalhes do convite (/reunioes/:id)
@@ -269,10 +274,14 @@ export const MyMeetingsPage: React.FC = () => {
   const navigate = useNavigate();
   const [rows, setRows] = useState<Invite[] | null>(null);
   const [error, setError] = useState('');
-  const load = useCallback(() => { invitesApi.list('todas').then((r) => setRows(r.meetings)).catch((e) => setError(e.message)); }, []);
+  const [offset, setOffset] = useState(0);
+  const load = useCallback(() => {
+    invitesApi.list('todas').then((r) => { setRows(r.meetings); if (r.agora) setOffset(new Date(r.agora).getTime() - Date.now()); }).catch((e) => setError(e.message));
+  }, []);
   useEffect(() => { load(); }, [load]);
-  const now = useNow();
-  const upcoming = (rows || []).filter((m) => m.situacao === 'agendada' && now < new Date(m.termino).getTime());
+  const now = useNow(offset);
+  const upcoming = (rows || []).filter((m) => m.situacao === 'agendada' && now < new Date(m.termino).getTime())
+    .sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime());
   const past = (rows || []).filter((m) => !upcoming.includes(m));
   const Row: React.FC<{ m: Invite }> = ({ m }) => (
     <button type="button" onClick={() => navigate(`/reunioes/${m.id}`)} className="w-full text-left px-5 py-4 hover:bg-white/50 transition flex flex-wrap items-center gap-3 cursor-pointer">
@@ -285,18 +294,26 @@ export const MyMeetingsPage: React.FC = () => {
     </button>
   );
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
-      <div>
-        <h1 className="text-xl font-extrabold text-slate-800 flex items-center gap-2"><CalendarDays className="w-5 h-5 text-blue-600" />Minhas reuniões</h1>
-        <p className="text-sm text-slate-500">Reuniões para as quais você foi convidado</p>
+    <div className="max-w-5xl mx-auto space-y-5">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => navigate('/collaborator')} title="Voltar ao Portal Principal"
+          className="inline-flex items-center space-x-1.5 p-2 px-3 bg-white border border-slate-200 hover:bg-slate-50 hover:text-blue-700 rounded-xl transition text-slate-600 text-xs font-semibold shadow-2xs cursor-pointer shrink-0">
+          <ArrowLeft className="w-4 h-4" /><span>Portal Principal</span>
+        </button>
+        <div>
+          <h1 className="text-xl font-extrabold text-slate-800 flex items-center gap-2"><CalendarDays className="w-5 h-5 text-blue-600" />Minhas Reuniões</h1>
+          <p className="text-sm text-slate-500">Reuniões para as quais você foi convidado</p>
+        </div>
       </div>
       {error && <div className={card}><p className="text-sm text-slate-700 flex items-center gap-2"><AlertCircle className="w-5 h-5 text-amber-500" />{error}</p></div>}
       {!rows && !error && <div className={card}><Loader2 className="w-5 h-5 animate-spin text-blue-600" /></div>}
       {rows && (
         <>
-          <section className="sic-glass rounded-2xl overflow-hidden">
-            <h2 className="px-5 py-3 text-sm font-bold text-slate-800 border-b border-white/60">Próximas</h2>
-            {upcoming.length ? <div className="divide-y divide-white/60">{upcoming.map((m) => <Row key={m.id} m={m} />)}</div> : <p className="px-5 py-6 text-sm text-slate-500">Nenhuma reunião futura.</p>}
+          <section aria-labelledby="proximas-reunioes">
+            <h2 id="proximas-reunioes" className="text-sm font-bold text-slate-800 mb-3">Próximas</h2>
+            {upcoming.length
+              ? <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{upcoming.map((m) => <MeetingCard key={m.id} m={m} now={now} onChange={load} />)}</div>
+              : <p className="sic-glass rounded-2xl px-5 py-6 text-sm text-slate-500">Nenhuma reunião futura.</p>}
           </section>
           {past.length > 0 && (
             <section className="sic-glass rounded-2xl overflow-hidden">

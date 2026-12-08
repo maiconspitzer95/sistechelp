@@ -1,7 +1,8 @@
 import { OrderForm } from '../stock/OrderForm';
 import { DevRequestForm } from '../dev/DevRequests';
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { TI_CATEGORIES, TI_SLUGS, SERVICE_GROUPS, ServiceBackButton } from './ServiceGroups';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import { Category, Sector, FormFieldOption } from '../../types';
@@ -27,11 +28,12 @@ import {
 export const NewTicketPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
-  const [selectedCatSlug, setSelectedCatSlug] = useState<string>('software');
+  const [selectedCatSlug, setSelectedCatSlug] = useState<string>(() => searchParams.get('cat') || 'software');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -365,80 +367,30 @@ export const NewTicketPage: React.FC = () => {
     }
   };
 
-  const getCatIcon = (slug: string) => {
-    switch (slug) {
-      case 'pedidos': return <Package className="w-5 h-5" />;
-      case 'software':
-        return <Monitor className="w-5 h-5" />;
-      case 'hardware-rede':
-        return <Wifi className="w-5 h-5" />;
-      case 'solicitar-login':
-        return <UserPlus className="w-5 h-5" />;
-      case 'relatorio':
-        return <FileSpreadsheet className="w-5 h-5" />;
-      case 'novo-programa':
-        return <Code className="w-5 h-5" />;
-      case 'marketing':
-        return <Megaphone className="w-5 h-5" />;
-      case 'manutencao':
-        return <Wrench className="w-5 h-5" />;
-      default:
-        return <HelpCircle className="w-5 h-5" />;
-    }
-  };
-
   if (loading) {
     return <div className="p-8 text-center text-xs text-slate-400">Carregando formulários...</div>;
   }
+  // Categoria inexistente ou inativa: volta para a escolha do setor
+  if (categories.length && !categories.some((c) => c.slug === selectedCatSlug)) return <Navigate to="/tickets/new" replace />;
+
+  // Hierarquia de retorno: Portal Principal → Macrogrupo → Formulário
+  const isTi = TI_SLUGS.includes(selectedCatSlug);
+  const from = (location.state as { from?: string } | null)?.from;
+  const back = isTi
+    ? { to: '/tickets/new/ti', label: 'T.I.' }
+    : from === '/tickets/new' ? { to: '/tickets/new', label: 'Setores de atendimento' } : { to: '/collaborator', label: 'Portal Principal' };
+  const cardTitle = TI_CATEGORIES.find((c) => c.slug === selectedCatSlug)?.title
+    || SERVICE_GROUPS.find((g) => g.key === selectedCatSlug)?.title || currentCategory?.nome;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      {/* Botão Voltar e Cabeçalho */}
-      <div className="flex items-center space-x-3">
-        <button
-          type="button"
-          onClick={() => navigate('/collaborator')}
-          className="inline-flex items-center space-x-1.5 p-2 px-3 bg-white border border-slate-200 hover:bg-slate-50 hover:text-blue-700 rounded-xl transition text-slate-600 text-xs font-semibold shadow-2xs group cursor-pointer"
-          title="Voltar ao Portal Principal"
-        >
-          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
-          <span>Portal Principal</span>
-        </button>
+      {/* Botão Voltar e Cabeçalho (sem lista de categorias de outros setores) */}
+      <div className="flex items-center gap-3">
+        <ServiceBackButton to={back.to} label={back.label} state={isTi ? undefined : { from }} />
         <div>
-          <h1 className="text-xl font-bold text-slate-800">Abrir Novo Chamado</h1>
-          <p className="text-xs text-slate-500">
-            Selecione a categoria e preencha os detalhes para a equipe de atendimento da Santa Casa
-          </p>
+          <h1 className="text-xl font-bold text-slate-800">{isTi ? `T.I. — ${cardTitle}` : cardTitle}</h1>
+          <p className="text-xs text-slate-500">Preencha os detalhes para a equipe de atendimento da Santa Casa</p>
         </div>
-      </div>
-
-      {/* Seleção de Categoria Dinâmica */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3">
-        {categories.map((c) => (
-          <button
-            key={c.slug}
-            type="button"
-            onClick={() => {
-              setSelectedCatSlug(c.slug);
-              setFormAnswers({});
-              setError(null);
-            }}
-            className={`p-3.5 rounded-2xl border text-left transition flex flex-col items-start justify-start gap-2 h-full ${
-              selectedCatSlug === c.slug
-                ? 'border-blue-600 bg-blue-50/70 text-blue-800 shadow-sm font-semibold'
-                : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-            }`}
-          >
-            <div
-              className={`p-2 rounded-xl ${
-                selectedCatSlug === c.slug ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {getCatIcon(c.slug)}
-            </div>
-            <div className="text-xs leading-snug">{c.nome}</div>
-          </button>
-        ))}
       </div>
 
       {error && (
@@ -1051,7 +1003,7 @@ export const NewTicketPage: React.FC = () => {
         <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-3">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => navigate(back.to, { state: isTi ? undefined : { from } })}
             className="px-5 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition"
           >
             Cancelar

@@ -8,7 +8,7 @@ import { AppLayout } from './components/layout/AppLayout';
 import { LoginPage } from './pages/auth/LoginPage';
 import { CollaboratorDashboard } from './pages/collaborator/CollaboratorDashboard';
 import { CollaboratorTicketsPage } from './pages/collaborator/CollaboratorTicketsPage';
-import { NewTicketPage } from './pages/tickets/NewTicketPage';
+import { NewTicketRoute, TiServicePage } from './pages/tickets/ServiceGroups';
 import { TicketDetailPage } from './pages/tickets/TicketDetailPage';
 import { TechnicianQueuePage } from './pages/technician/TechnicianQueuePage';
 import { MyTicketsPage } from './pages/technician/MyTicketsPage';
@@ -75,7 +75,8 @@ export function App() {
             <Route path="collaborator/tickets/:id" element={<TicketDetailPage />} />
 
             {/* Abertura de Chamado */}
-            <Route path="tickets/new" element={<NewTicketPage />} />
+            <Route path="tickets/new" element={<NewTicketRoute />} />
+            <Route path="tickets/new/ti" element={<TiServicePage />} />
 
             {/* Painel Técnico */}
             <Route path="technician" element={<TechnicianQueuePage />} />

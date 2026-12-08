@@ -4,16 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { Ticket } from '../../types';
 import { ChipMascot } from '../../components/common/ChipMascot';
-import { UpcomingMeetings } from '../meetings/MeetingInvites';
+import { useUpcomingInvites, summarizeInvites, invitesApi } from '../meetings/MeetingInvites';
+import { ServiceGroupCards, BigServiceCard } from '../tickets/ServiceGroups';
 import {
-  Package,
-  Monitor,
-  Wifi,
-  UserPlus,
-  FileSpreadsheet,
-  Code,
-  Megaphone,
-  Wrench,
+  CalendarDays,
   ArrowRight,
   Clock,
   ExternalLink,
@@ -32,6 +26,12 @@ export const CollaboratorDashboard: React.FC = () => {
   const chipButtonRef = useRef<HTMLButtonElement>(null);
 
   const userFirstName = user?.nome ? user.nome.trim().split(' ')[0] : 'Colaborador';
+
+  // Minhas Reuniões: card só aparece com reunião futura não cancelada; o histórico fica acessível pelo link abaixo
+  const invites = useUpcomingInvites();
+  const meetings = summarizeInvites(invites.upcoming, invites.now);
+  const [hasMeetingHistory, setHasMeetingHistory] = useState(false);
+  useEffect(() => { invitesApi.list('todas').then((r) => setHasMeetingHistory((r.meetings || []).length > 0)).catch(() => undefined); }, []);
 
   useEffect(() => {
     loadRecentTickets();
@@ -77,66 +77,6 @@ export const CollaboratorDashboard: React.FC = () => {
       setLoading(false);
     }
   };
-
-  const quickCards = [
-    {title:'Pedidos',slug:'pedidos',desc:'Solicitação de materiais e equipamentos de informática',icon:Package,color:'from-sky-600 to-blue-700',badge:'Materiais'},
-    {
-      title: 'Software',
-      slug: 'software',
-      desc: 'SISHOS, PEP, travamentos ou erros em tela',
-      icon: Monitor,
-      color: 'from-blue-600 to-indigo-700',
-      badge: 'Sistemas',
-    },
-    {
-      title: 'Hardware e Rede',
-      slug: 'hardware-rede',
-      desc: 'Impressoras, computadores, pontos de rede',
-      icon: Wifi,
-      color: 'from-cyan-600 to-blue-600',
-      badge: 'Equipamentos',
-    },
-    {
-      title: 'Solicitar Login',
-      slug: 'solicitar-login',
-      desc: 'Acessos para novos funcionários ou setores',
-      icon: UserPlus,
-      color: 'from-emerald-600 to-teal-700',
-      badge: 'Contas & Acessos',
-    },
-    {
-      title: 'Relatório',
-      slug: 'relatorio',
-      desc: 'Exportações de dados, planilhas Excel ou PDF',
-      icon: FileSpreadsheet,
-      color: 'from-amber-600 to-orange-600',
-      badge: 'Relatórios',
-    },
-    {
-      title: 'Novo Software',
-      slug: 'novo-programa',
-      desc: 'Propostas de novos softwares e automações',
-      icon: Code,
-      color: 'from-purple-600 to-pink-700',
-      badge: 'Inovação',
-    },
-    {
-      title: 'Comunicação e Marketing',
-      slug: 'marketing',
-      desc: 'Solicitações de divulgação, materiais gráficos, campanhas e comunicação institucional.',
-      icon: Megaphone,
-      color: 'from-pink-500 to-rose-600',
-      badge: 'MARKETING',
-    },
-    {
-      title: 'Manutenção',
-      slug: 'manutencao',
-      desc: 'Solicitações de reparos, instalações e manutenção predial.',
-      icon: Wrench,
-      color: 'from-amber-500 to-orange-600',
-      badge: 'MANUTENÇÃO',
-    },
-  ];
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -241,59 +181,34 @@ export const CollaboratorDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Próximas reuniões (somente quando houver convites futuros; não ocupa espaço caso contrário) */}
-      <UpcomingMeetings />
-
-      {/* Seção 2: Cards de Abertura Rápida */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-800">
-              Categorias de Atendimento Rápido
-            </h2>
-            <p className="text-xs text-slate-500">
-              Selecione o tipo de chamado para preencher o formulário específico
-            </p>
-          </div>
+      {/* Como podemos ajudar? — macrogrupos de atendimento (+ Minhas Reuniões, quando houver reunião futura) */}
+      <section aria-labelledby="como-ajudar">
+        <div className="mb-4">
+          <h2 id="como-ajudar" className="text-base font-bold text-slate-800">Como podemos ajudar?</h2>
+          <p className="text-xs text-slate-500">Selecione o setor responsável pelo atendimento.</p>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-7 gap-4">
-          {quickCards.map((card) => {
-            const IconComponent = card.icon;
-            return (
-              <div
-                key={card.slug}
-                onClick={() => navigate(`/tickets/new?cat=${card.slug}`)}
-                className="sic-glass sic-glass-interactive rounded-2xl p-5 cursor-pointer group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div
-                      className={`w-10 h-10 rounded-xl bg-gradient-to-br ${card.color} text-white flex items-center justify-center shadow-md group-hover:scale-105 transition`}
-                    >
-                      <IconComponent className="w-5 h-5" />
-                    </div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      {card.badge}
-                    </span>
-                  </div>
-                  <h3 className="font-bold text-slate-800 text-sm group-hover:text-blue-700 transition">
-                    {card.title}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                    {card.desc}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-white/60 flex items-center justify-between text-xs font-semibold text-blue-600 group-hover:text-blue-800">
-                  <span>Abrir chamado</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition" />
-                </div>
+        <ServiceGroupCards
+          from="/collaborator"
+          extra={meetings.total > 0 ? (
+            <BigServiceCard
+              title="Minhas Reuniões"
+              icon={CalendarDays}
+              color="from-violet-600 to-indigo-700"
+              cta="Ver minhas reuniões"
+              onClick={() => navigate('/reunioes')}
+              desc={<>
+                <span className="font-semibold text-slate-700">{meetings.total} {meetings.total === 1 ? 'reunião agendada' : 'reuniões agendadas'}</span>
+                {meetings.aguardando > 0 && <span className="text-amber-700"> · {meetings.aguardando} aguardando confirmação</span>}
+              </>}
+            >
+              <div className="mt-3 rounded-xl bg-white/50 border border-white/60 px-3 py-2 text-xs text-slate-600">
+                <div className="font-semibold text-slate-700">Próxima: {meetings.nextLabel}</div>
+                <div className="text-blue-700 font-bold mt-0.5">{meetings.countdown}</div>
               </div>
-            );
-          })}
-        </div>
-      </div>
+            </BigServiceCard>
+          ) : undefined}
+        />
+      </section>
 
       {/* Seção 3: Tabela de Chamados Recentes */}
       <div className="sic-glass rounded-2xl overflow-hidden">
@@ -303,6 +218,14 @@ export const CollaboratorDashboard: React.FC = () => {
             <h2 className="text-sm font-bold text-slate-800">Meus Chamados Recentes</h2>
           </div>
           <div className="flex items-center gap-4">
+          {hasMeetingHistory && (
+            <button
+              onClick={() => navigate('/reunioes')}
+              className="text-xs font-semibold text-violet-600 hover:text-violet-800 hover:underline cursor-pointer"
+            >
+              Minhas Reuniões
+            </button>
+          )}
           <button
             onClick={() => navigate('/collaborator/dev-requests')}
             className="text-xs font-semibold text-purple-600 hover:text-purple-800 hover:underline cursor-pointer"

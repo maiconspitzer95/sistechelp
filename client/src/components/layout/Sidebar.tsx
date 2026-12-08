@@ -107,6 +107,10 @@ export const Sidebar: React.FC = () => {
               <Inbox className="w-4 h-4 text-amber-400" />
               <span>Meus Chamados</span>
             </NavLink>
+            <NavLink to="/reunioes" className={linkClass}>
+              <CalendarDays className="w-4 h-4 text-violet-400" />
+              <span>Minhas Reuniões</span>
+            </NavLink>
           </nav>
         </div>
 
@@ -155,9 +159,7 @@ export const Sidebar: React.FC = () => {
                 {devPerms.ver_equipe && <NavLink to="/dev/equipe" className={linkClass}><Users className="w-4 h-4 text-violet-400" /><span>Projetos da Equipe</span></NavLink>}
                 <NavLink to="/dev/backlog" className={linkClass}><Layers className="w-4 h-4 text-amber-400" /><span>Backlog</span></NavLink>
                 <NavLink to="/dev/kanban" className={linkClass}><Columns3 className="w-4 h-4 text-blue-400" /><span>Quadro Kanban</span></NavLink>
-                {devConsulta
-                  ? <NavLink to="/reunioes" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Minhas Reuniões</span></NavLink>
-                  : <NavLink to="/dev/agenda" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Agenda de Reuniões</span></NavLink>}
+                {!devConsulta && <NavLink to="/dev/agenda" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Agenda de Reuniões</span></NavLink>}
                 {!devConsulta && <NavLink to="/dev/atividades" className={linkClass}><Clock className="w-4 h-4 text-emerald-400" /><span>Registro de Atividades</span></NavLink>}
                 <NavLink to="/dev/sistemas" className={linkClass}><Server className="w-4 h-4 text-cyan-400" /><span>Catálogo de Sistemas</span></NavLink>
                 <NavLink to="/dev/entregues" className={linkClass}><PackageCheck className="w-4 h-4 text-emerald-400" /><span>Projetos Entregues</span></NavLink>
