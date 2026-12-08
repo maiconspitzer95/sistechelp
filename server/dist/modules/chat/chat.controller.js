@@ -5,6 +5,7 @@ exports.sendMessage = sendMessage;
 const database_js_1 = require("../../config/database.js");
 const socket_js_1 = require("../../config/socket.js");
 const groups_controller_js_1 = require("../groups/groups.controller.js");
+const sla_service_js_1 = require("../tickets/sla.service.js");
 async function listMessages(req, res) {
     try {
         const { chamadoId } = req.params;
@@ -57,48 +58,60 @@ async function listMessages(req, res) {
     }
 }
 async function sendMessage(req, res) {
+    const { chamadoId } = req.params;
+    const { conteudo, eh_nota_interna, solicitar_info, acao_resposta } = req.body;
+    const user = req.user;
+    if (!conteudo || conteudo.trim().length === 0) {
+        return res.status(400).json({ error: 'A mensagem não pode ser vazia' });
+    }
+    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'gestor'].includes(user.perfil_codigo);
+    const isNota = Boolean(eh_nota_interna);
+    if (isNota && !isStaff) {
+        return res.status(403).json({ error: 'Colaboradores não têm permissão para criar notas internas' });
+    }
+    const deveAguardarSolicitante = !isNota &&
+        isStaff &&
+        (acao_resposta === 'aguardar_solicitante' || (Boolean(solicitar_info) && acao_resposta !== 'continuar_atendimento'));
+    const client = await database_js_1.pool.connect();
     try {
-        const { chamadoId } = req.params;
-        const { conteudo, eh_nota_interna, solicitar_info } = req.body;
-        const user = req.user;
-        if (!conteudo || conteudo.trim().length === 0) {
-            return res.status(400).json({ error: 'A mensagem não pode ser vazia' });
-        }
-        const ticketRes = await (0, database_js_1.query)(`SELECT c.*, sol.nome as sol_nome, tec.nome as tec_nome
+        await client.query('BEGIN');
+        const ticketRes = await client.query(`SELECT c.*, sol.nome as sol_nome, tec.nome as tec_nome
        FROM chamados c
        JOIN usuarios sol ON sol.id = c.solicitante_id
        LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
-       WHERE c.id = $1`, [chamadoId]);
+       WHERE c.id = $1
+       FOR UPDATE OF c`, [chamadoId]);
         if (ticketRes.rows.length === 0) {
+            await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Chamado não encontrado' });
         }
         const ticket = ticketRes.rows[0];
-        const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'gestor'].includes(user.perfil_codigo);
         // Validação de acesso por grupo
         if (!isStaff && ticket.solicitante_id !== user.id) {
+            await client.query('ROLLBACK');
             return res.status(403).json({ error: 'Acesso negado a este chamado' });
         }
         if (isStaff && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
-            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo);
+            const perms = await (0, groups_controller_js_1.getUserGroupPermissions)(user.id, user.perfil_codigo, client);
             const isAssigned = ticket.tecnico_id === user.id;
             const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
             if (!isAssigned && !inGroup) {
+                await client.query('ROLLBACK');
                 return res.status(403).json({ error: 'Acesso negado: este chamado pertence a outro grupo de atendimento' });
             }
         }
-        // Impedir que colaborador comum envie nota interna
-        const isNota = Boolean(eh_nota_interna);
-        if (isNota && !isStaff) {
-            return res.status(403).json({ error: 'Colaboradores não têm permissão para criar notas internas' });
+        if (deveAguardarSolicitante && ['concluido', 'cancelado'].includes(ticket.status)) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ error: 'Não é possível aguardar solicitante em um chamado já concluído ou cancelado.' });
         }
         // Inserir mensagem no banco
-        const msgInsert = await (0, database_js_1.query)(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
+        const msgInsert = await client.query(`INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
        VALUES ($1, $2, $3, $4, $5, false)
        RETURNING id, chamado_id, conteudo, tipo, eh_nota_interna, lida, created_at`, [
             chamadoId,
             user.id,
             conteudo.trim(),
-            solicitar_info ? 'solicitacao_info' : 'texto',
+            deveAguardarSolicitante ? 'solicitacao_info' : 'texto',
             isNota,
         ]);
         const message = {
@@ -110,36 +123,63 @@ async function sendMessage(req, res) {
             autor_perfil_nome: user.perfil_nome,
         };
         let updatedTicketStatus = ticket.status;
-        // 1. Técnico solicitou informações adicionais -> Chamado muda para 'aguardando_usuario'
-        if (solicitar_info && !isNota) {
-            updatedTicketStatus = 'aguardando_usuario';
-            await (0, database_js_1.query)(`UPDATE chamados SET status = 'aguardando_usuario', updated_at = NOW() WHERE id = $1`, [chamadoId]);
-            await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-         VALUES ($1, $2, 'solicitacao_informacao', 'Atendente solicitou informações adicionais ao usuário', $3, 'aguardando_usuario')`, [chamadoId, user.id, ticket.status]);
-        }
-        // 2. Colaborador respondeu e estava em 'aguardando_usuario' -> Retorna automaticamente para 'em_atendimento'
-        else if (user.id === ticket.solicitante_id && ticket.status === 'aguardando_usuario') {
-            updatedTicketStatus = 'em_atendimento';
-            await (0, database_js_1.query)(`UPDATE chamados SET status = 'em_atendimento', updated_at = NOW() WHERE id = $1`, [chamadoId]);
-            await (0, database_js_1.query)(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-         VALUES ($1, $2, 'resposta_usuario', 'Colaborador respondeu à solicitação. Retornado para atendimento.', 'aguardando_usuario', 'em_atendimento')`, [chamadoId, user.id]);
-            // Notificar o atendente responsável ou a equipe do grupo
-            if (ticket.tecnico_id) {
-                await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-           VALUES ($1, $2::uuid, 'Resposta recebida no chamado', 'O colaborador ' || $3 || ' respondeu no chamado ' || $4, 'mensagem_recebida', '/technician/tickets/' || $2::text)`, [ticket.tecnico_id, chamadoId, user.nome, ticket.protocolo]);
+        // Notas internas NUNCA alteram automaticamente o status ou a contabilização dos tempos
+        if (!isNota) {
+            // 1. Técnico respondeu solicitando retorno do solicitante -> Pausa tempo técnico e muda para 'aguardando_usuario'
+            if (deveAguardarSolicitante) {
+                updatedTicketStatus = 'aguardando_usuario';
+                await client.query(`UPDATE chamados SET status = 'aguardando_usuario', destaque_tecnico = false, updated_at = NOW() WHERE id = $1`, [chamadoId]);
+                if (ticket.status !== 'aguardando_usuario') {
+                    await (0, sla_service_js_1.transitionSlaOnWaitRequester)(client, ticket);
+                }
+                await client.query(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
+           VALUES ($1, $2, 'pausa_aguardando_solicitante', 'Atendente respondeu e pausou o atendimento aguardando retorno do solicitante', $3, 'aguardando_usuario')`, [chamadoId, user.id, ticket.status]);
+                if (ticket.solicitante_id !== user.id) {
+                    await client.query(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+             VALUES ($1, $2::uuid, 'Aguardando sua resposta no chamado', $3 || ' solicitou seu retorno no chamado ' || $4, 'mensagem_recebida', '/collaborator/tickets/' || $2::text)`, [ticket.solicitante_id, chamadoId, user.nome, ticket.protocolo]);
+                }
             }
-            else if (ticket.grupo_atendimento_id) {
-                await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-           SELECT ue.usuario_id, $1::uuid, 'Resposta recebida no chamado', 'O colaborador ' || $2 || ' respondeu no chamado ' || $3, 'mensagem_recebida', '/technician/tickets/' || $1::text
-           FROM usuarios_equipes ue
-           WHERE ue.equipe_id = $4 AND ue.ativo = true`, [chamadoId, user.nome, ticket.protocolo, ticket.grupo_atendimento_id]);
+            // 2. Solicitante respondeu e chamado estava aguardando sua resposta -> Retoma atendimento ou retorna para fila
+            else if (user.id === ticket.solicitante_id && ticket.status === 'aguardando_usuario') {
+                const hasAssignedTech = Boolean(ticket.tecnico_id);
+                updatedTicketStatus = hasAssignedTech ? 'em_atendimento' : 'aberto';
+                await client.query(`UPDATE chamados
+           SET status = $1,
+               destaque_tecnico = $2,
+               ultima_resposta_solicitante_em = NOW(),
+               updated_at = NOW()
+           WHERE id = $3`, [updatedTicketStatus, hasAssignedTech, chamadoId]);
+                await (0, sla_service_js_1.transitionSlaOnRequesterReply)(client, ticket);
+                await client.query(`INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
+           VALUES ($1, $2, 'resposta_solicitante', $3, 'aguardando_usuario', $4)`, [
+                    chamadoId,
+                    user.id,
+                    hasAssignedTech
+                        ? 'Solicitante respondeu. Atendimento retomado automaticamente para o técnico responsável.'
+                        : 'Solicitante respondeu. Chamado retornado para a fila geral.',
+                    updatedTicketStatus,
+                ]);
+                if (ticket.tecnico_id) {
+                    await client.query(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+             VALUES ($1, $2::uuid, 'Resposta do solicitante recebida', 'O solicitante ' || $3 || ' respondeu no chamado ' || $4 || '. O atendimento foi retomado.', 'mensagem_recebida', '/technician/tickets/' || $2::text)`, [ticket.tecnico_id, chamadoId, user.nome, ticket.protocolo]);
+                }
+                else if (ticket.grupo_atendimento_id) {
+                    await client.query(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+             SELECT ue.usuario_id, $1::uuid, 'Resposta do solicitante na fila', 'O solicitante ' || $2 || ' respondeu no chamado ' || $3, 'mensagem_recebida', '/technician/tickets/' || $1::text
+             FROM usuarios_equipes ue
+             WHERE ue.equipe_id = $4 AND ue.ativo = true`, [chamadoId, user.nome, ticket.protocolo, ticket.grupo_atendimento_id]);
+                }
+            }
+            // 3. Técnico enviou atualização ("Responder e continuar atendimento") -> mantém status e tempo técnico
+            else if (user.id !== ticket.solicitante_id) {
+                if (ticket.destaque_tecnico) {
+                    await client.query(`UPDATE chamados SET destaque_tecnico = false, updated_at = NOW() WHERE id = $1`, [chamadoId]);
+                }
+                await client.query(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+           VALUES ($1, $2::uuid, 'Nova mensagem no seu chamado', $3 || ' enviou uma resposta no chamado ' || $4, 'mensagem_recebida', '/collaborator/tickets/' || $2::text)`, [ticket.solicitante_id, chamadoId, user.nome, ticket.protocolo]);
             }
         }
-        // 3. Notificar usuário caso tenha recebido mensagem pública do atendente
-        else if (user.id !== ticket.solicitante_id && !isNota) {
-            await (0, database_js_1.query)(`INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-         VALUES ($1, $2::uuid, 'Nova mensagem no seu chamado', $3 || ' enviou uma resposta no chamado ' || $4, 'mensagem_recebida', '/collaborator/tickets/' || $2::text)`, [ticket.solicitante_id, chamadoId, user.nome, ticket.protocolo]);
-        }
+        await client.query('COMMIT');
         // Transmissão via Socket.IO
         const io = (0, socket_js_1.getSocketIO)();
         if (io) {
@@ -167,10 +207,14 @@ async function sendMessage(req, res) {
                 });
             }
         }
-        return res.status(201).json({ message });
+        return res.status(201).json({ message, status: updatedTicketStatus });
     }
     catch (error) {
+        await client.query('ROLLBACK');
         console.error('Erro ao enviar mensagem:', error);
         return res.status(500).json({ error: 'Erro ao enviar mensagem' });
+    }
+    finally {
+        client.release();
     }
 }

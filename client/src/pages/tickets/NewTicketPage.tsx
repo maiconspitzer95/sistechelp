@@ -48,6 +48,7 @@ export const NewTicketPage: React.FC = () => {
   // Opções dinâmicas carregadas do PostgreSQL
   const [softwareOptions, setSoftwareOptions] = useState<FormFieldOption[]>([]);
   const [hardwareOptions, setHardwareOptions] = useState<FormFieldOption[]>([]);
+  const [maintenanceOptions, setMaintenanceOptions] = useState<FormFieldOption[]>([]);
 
   useEffect(() => {
     loadDynamicFormOptions();
@@ -55,12 +56,14 @@ export const NewTicketPage: React.FC = () => {
 
   const loadDynamicFormOptions = async () => {
     try {
-      const [swRes, hwRes] = await Promise.all([
+      const [swRes, hwRes, maintRes] = await Promise.all([
         api.getFormOptions('?category=software&field=sistema_problema'),
         api.getFormOptions('?category=hardware-rede&field=tipo_equipamento'),
+        api.getFormOptions('?category=manutencao&field=area_manutencao'),
       ]);
       setSoftwareOptions(swRes.options || []);
       setHardwareOptions(hwRes.options || []);
+      setMaintenanceOptions(maintRes.options || []);
     } catch (err) {
       console.error('Erro ao carregar opções dinâmicas dos formulários:', err);
     }
@@ -316,6 +319,10 @@ export const NewTicketPage: React.FC = () => {
         benef,
       ].join('\n');
     } else {
+      if (selectedCatSlug === 'manutencao' && !String(formAnswers.area_manutencao || '').trim()) {
+        setError('Por favor, selecione a área de manutenção.');
+        return;
+      }
       if (!finalTitulo || !finalDescricao) {
         setError('Por favor, informe o título e a descrição do problema');
         return;
@@ -474,6 +481,26 @@ export const NewTicketPage: React.FC = () => {
         {/* Título e Resumo Geral — Omitidos nas categorias Solicitar Login, Relatório e Novo Software */}
         {selectedCatSlug !== 'solicitar-login' && selectedCatSlug !== 'relatorio' && selectedCatSlug !== 'novo-programa' && (
           <div className="space-y-4">
+            {selectedCatSlug === 'manutencao' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Área de manutenção *
+                </label>
+                <select
+                  value={formAnswers.area_manutencao || ''}
+                  onChange={(e) => handleFieldChange('area_manutencao', e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                >
+                  <option value="">Selecione a área de manutenção</option>
+                  {maintenanceOptions.map((opt) => (
+                    <option key={opt.id} value={opt.nome}>
+                      {opt.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Título do Chamado *

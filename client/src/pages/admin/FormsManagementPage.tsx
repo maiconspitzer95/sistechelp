@@ -17,11 +17,18 @@ import {
   RotateCcw,
   Layers,
   ArrowUpDown,
+  Wrench,
 } from 'lucide-react';
+
+const TAB_FIELD_MAP: Record<'software' | 'hardware-rede' | 'manutencao', string> = {
+  software: 'sistema_problema',
+  'hardware-rede': 'tipo_equipamento',
+  manutencao: 'area_manutencao',
+};
 
 export const FormsManagementPage: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'software' | 'hardware-rede'>('software');
+  const [activeTab, setActiveTab] = useState<'software' | 'hardware-rede' | 'manutencao'>('software');
   const [options, setOptions] = useState<FormFieldOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,7 +59,7 @@ export const FormsManagementPage: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
-      const fieldName = activeTab === 'software' ? 'sistema_problema' : 'tipo_equipamento';
+      const fieldName = TAB_FIELD_MAP[activeTab];
       const res = await api.getFormOptions(`?category=${activeTab}&field=${fieldName}&all=true`);
       setOptions(res.options || []);
     } catch (err: any) {
@@ -94,7 +101,7 @@ export const FormsManagementPage: React.FC = () => {
       setSaving(true);
       setModalError(null);
 
-      const fieldName = activeTab === 'software' ? 'sistema_problema' : 'tipo_equipamento';
+      const fieldName = TAB_FIELD_MAP[activeTab];
 
       if (editingOption) {
         // Atualização
@@ -260,6 +267,26 @@ export const FormsManagementPage: React.FC = () => {
             Campo: Tipo de Equipamento ou Serviço
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('manutencao')}
+          className={`flex items-center space-x-2 px-5 py-2.5 rounded-2xl text-xs font-bold transition ${
+            activeTab === 'manutencao'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Wrench className="w-4 h-4" />
+          <span>Manutenção</span>
+          <span
+            className={`text-[10px] px-2 py-0.5 rounded-full ${
+              activeTab === 'manutencao' ? 'bg-amber-700 text-white' : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            Campo: Área de manutenção
+          </span>
+        </button>
       </div>
 
       {/* Painel Principal com Tabela e Busca */}
@@ -270,7 +297,7 @@ export const FormsManagementPage: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder={`Pesquisar opções em ${activeTab === 'software' ? 'Software' : 'Hardware e Rede'}...`}
+              placeholder={`Pesquisar opções em ${activeTab === 'software' ? 'Software' : activeTab === 'hardware-rede' ? 'Hardware e Rede' : 'Manutenção'}...`}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-4 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"

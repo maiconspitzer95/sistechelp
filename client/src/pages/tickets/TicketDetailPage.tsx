@@ -1,5 +1,7 @@
 import { OrderDelivery } from '../stock/OrderForm';
 import { DevTicketLink } from '../dev/DevTicketLink';
+import { MaintenanceOrderPrint } from '../../components/MaintenanceOrderPrint';
+import { CategoryReclassifyModal } from '../../components/CategoryReclassifyModal';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -24,7 +26,26 @@ import {
   Download,
   Eye,
   X,
+  Printer,
+  FileDown,
+  ArrowRightLeft,
+  RotateCcw,
+  PauseCircle,
+  PlayCircle,
+  Timer,
 } from 'lucide-react';
+
+function formatSlaDuration(totalSec?: number | null): string {
+  if (totalSec === null || totalSec === undefined || Number.isNaN(totalSec)) return '—';
+  const s = Math.max(0, Math.floor(totalSec));
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (days > 0) return `${days}d ${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+  return `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+}
 
 const fieldLabels: Record<string, string> = {
   titulo_relatorio: 'Título do Relatório',
@@ -37,6 +58,7 @@ const fieldLabels: Record<string, string> = {
   sistema_problema: 'Sistema com Problema',
   mensagem_erro: 'Mensagem de Erro',
   tipo_equipamento: 'Tipo de Equipamento ou Serviço',
+  area_manutencao: 'Área de Manutenção',
   localizacao_exata: 'Localização Exata na Unidade',
   nome_relatorio: 'Nome do Relatório',
   objetivo: 'Objetivo da Análise',
@@ -64,7 +86,40 @@ export const TicketDetailPage: React.FC = () => {
   const [showCompleteModal, setShowCompleteModal] = useState(false);
   const [rating, setRating] = useState(5);
   const [ratingComment, setRatingComment] = useState('');
+  const [showReopenModal, setShowReopenModal] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+  const [reopenLoading, setReopenLoading] = useState(false);
+  const [liveTickMs, setLiveTickMs] = useState<number>(Date.now());
+  const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);
   const [selectedPreviewImage, setSelectedPreviewImage] = useState<TicketAttachment | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [showReclassifyModal, setShowReclassifyModal] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!ticket) return;
+    try {
+      setDownloadingPdf(true);
+      const token = localStorage.getItem('sistech_token');
+      const res = await fetch(`/api/tickets/${ticket.id}/pdf`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Erro ao gerar PDF da OS');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `OS-${ticket.protocolo}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: any) {
+      alert(err.message || 'Erro ao baixar PDF da OS');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const formatFileSize = (bytes?: number) => {
     if (!bytes) return '0 B';
@@ -128,7 +183,13 @@ export const TicketDetailPage: React.FC = () => {
         api.getTicket(id),
         api.getMessages(id),
       ]);
-      setTicket(ticketData.ticket);
+      const loadedTicket = ticketData.ticket;
+      if (loadedTicket?.sla?.server_now) {
+        const srv = new Date(loadedTicket.sla.server_now).getTime();
+        setServerOffsetMs(srv - Date.now());
+      }
+      setLiveTickMs(Date.now());
+      setTicket(loadedTicket);
       setMessages(msgsData.messages || []);
     } catch (err: any) {
       console.error('Erro ao carregar chamado:', err);
@@ -137,7 +198,18 @@ export const TicketDetailPage: React.FC = () => {
     }
   };
 
-  const handleSendMessage = async (e?: React.FormEvent, solicitarInfo = false) => {
+  useEffect(() => {
+    if (!ticket?.sla?.intervalo_ativo) return;
+    const timer = setInterval(() => {
+      setLiveTickMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [ticket?.sla?.intervalo_ativo?.inicio, ticket?.sla?.intervalo_ativo?.tipo, ticket?.status]);
+
+  const handleSendMessage = async (
+    e?: React.FormEvent,
+    acaoResposta: 'continuar_atendimento' | 'aguardar_solicitante' = 'continuar_atendimento'
+  ) => {
     if (e) e.preventDefault();
     if (!inputText.trim() || !id) return;
 
@@ -147,10 +219,9 @@ export const TicketDetailPage: React.FC = () => {
       await api.sendMessage(id, {
         conteudo: text,
         eh_nota_interna: isInternalNote,
-        solicitar_info: solicitarInfo,
+        acao_resposta: isInternalNote ? undefined : acaoResposta,
       });
 
-      // Recarrega para refletir qualquer mudança de status no banco
       await loadTicketAndMessages(false);
     } catch (err: any) {
       alert(err.message || 'Erro ao enviar mensagem');
@@ -167,26 +238,52 @@ export const TicketDetailPage: React.FC = () => {
     }
   };
 
+  const handleReturnToQueue = async () => {
+    if (!id) return;
+    const motivo = window.prompt('Informe o motivo da devolução para a fila geral (opcional):') ?? undefined;
+    try {
+      await api.returnTicketToQueue(id, { motivo });
+      await loadTicketAndMessages(false);
+    } catch (err: any) {
+      alert(err.message || 'Erro ao devolver chamado para a fila');
+    }
+  };
+
   const handleResolve = async () => {
     if (!id || !solucaoText.trim()) return;
     try {
-      await api.resolveTicket(id, { solucao: solucaoText.trim() });
+      await api.completeTicket(id, { solucao: solucaoText.trim() });
       setShowResolveModal(false);
       setSolucaoText('');
       await loadTicketAndMessages(false);
     } catch (err: any) {
-      alert(err.message || 'Erro ao registrar resolução');
+      alert(err.message || 'Erro ao concluir chamado');
     }
   };
 
   const handleComplete = async () => {
     if (!id) return;
     try {
-      await api.completeTicket(id, { nota: rating, comentario: ratingComment.trim() });
+      await api.rateTicket(id, { nota: rating, comentario: ratingComment.trim() });
       setShowCompleteModal(false);
       await loadTicketAndMessages(false);
     } catch (err: any) {
-      alert(err.message || 'Erro ao concluir chamado');
+      alert(err.message || 'Erro ao registrar avaliação');
+    }
+  };
+
+  const handleReopen = async () => {
+    if (!id || !reopenReason.trim()) return;
+    try {
+      setReopenLoading(true);
+      await api.reopenTicket(id, { justificativa: reopenReason.trim() });
+      setShowReopenModal(false);
+      setReopenReason('');
+      await loadTicketAndMessages(false);
+    } catch (err: any) {
+      alert(err.message || 'Erro ao reabrir chamado');
+    } finally {
+      setReopenLoading(false);
     }
   };
 
@@ -218,6 +315,7 @@ export const TicketDetailPage: React.FC = () => {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {ticket.categoria_slug === 'novo-programa' && <DevTicketLink ticketId={id!} />}
+      <MaintenanceOrderPrint ticket={ticket} />
       {ticket.categoria_slug === 'pedidos' && <OrderDelivery key={ticket.status + (ticket.tecnico_id||'')} ticketId={id!} onComplete={()=>loadTicketAndMessages(false)} />}
       {/* Topo do Chamado */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -254,6 +352,14 @@ export const TicketDetailPage: React.FC = () => {
                 VNC / IP: <strong className="text-blue-700 font-mono">{ticket.vnc_ou_ip}</strong>
               </span>
             )}
+            {ticket.categoria_slug === 'manutencao' && (
+              <span>
+                Área de manutenção:{' '}
+                <strong className="text-amber-700">
+                  {ticket.area_manutencao || 'Não informado'}
+                </strong>
+              </span>
+            )}
             <span>
               Técnico:{' '}
               {ticket.tecnico_nome ? (
@@ -267,8 +373,39 @@ export const TicketDetailPage: React.FC = () => {
 
         {/* Botões de Ação do Técnico / Solicitante */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* Alterar categoria (apenas equipe técnica, gestores autorizados e Master) */}
+          {isStaff && !['concluido', 'cancelado'].includes(ticket.status) && (
+            <button
+              type="button"
+              onClick={() => setShowReclassifyModal(true)}
+              className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow transition flex items-center space-x-1.5 cursor-pointer"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              <span>Alterar categoria</span>
+            </button>
+          )}
+
+          {/* Salvar PDF e Imprimir OS (todos os usuários com acesso ao chamado, todas as categorias) */}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow transition flex items-center space-x-1.5 cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>{downloadingPdf ? 'Gerando PDF...' : 'Salvar PDF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-bold shadow-2xs transition flex items-center space-x-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Imprimir OS</span>
+          </button>
+
           {/* Técnico assume atendimento */}
-          {isStaff && !ticket.tecnico_id && (
+          {isStaff && !ticket.tecnico_id && !['concluido', 'cancelado'].includes(ticket.status) && (
             <button
               onClick={handleAssignToMe}
               className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow transition flex items-center space-x-1.5"
@@ -278,25 +415,48 @@ export const TicketDetailPage: React.FC = () => {
             </button>
           )}
 
-          {/* Técnico registra resolução */}
-          {isStaff && ['em_atendimento', 'aguardando_usuario'].includes(ticket.status) && (
+          {/* Técnico devolve para a fila geral */}
+          {isStaff && ticket.tecnico_id && !['concluido', 'cancelado'].includes(ticket.status) && (
+            <button
+              onClick={handleReturnToQueue}
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5"
+              title="Devolver chamado para a fila geral sem técnico responsável"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Devolver à Fila</span>
+            </button>
+          )}
+
+          {/* Técnico conclui chamado definitivamente (exceto pedidos, que usam OrderDelivery) */}
+          {isStaff && !['concluido', 'cancelado'].includes(ticket.status) && ticket.categoria_slug !== 'pedidos' && (
             <button
               onClick={() => setShowResolveModal(true)}
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow transition flex items-center space-x-1.5"
             >
               <CheckCircle className="w-4 h-4" />
-              <span>Registrar Resolução</span>
+              <span>Concluir chamado</span>
             </button>
           )}
 
-          {/* Solicitante confirma conclusão quando resolvido */}
-          {ticket.status === 'resolvido' && (
+          {/* Solicitante avalia atendimento (opcional e independente da conclusão) */}
+          {ticket.status === 'concluido' && !ticket.avaliacao && (ticket.solicitante_id === user?.id || user?.perfil_codigo === 'master') && (
             <button
               onClick={() => setShowCompleteModal(true)}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-lg animate-pulse transition flex items-center space-x-1.5"
+              className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow transition flex items-center space-x-1.5"
             >
-              <CheckCircle className="w-4 h-4" />
-              <span>Confirmar Conclusão & Avaliar</span>
+              <Star className="w-4 h-4" />
+              <span>Avaliar atendimento</span>
+            </button>
+          )}
+
+          {/* Reabrir chamado concluído */}
+          {ticket.status === 'concluido' && (ticket.solicitante_id === user?.id || isStaff) && (
+            <button
+              onClick={() => { setReopenReason(''); setShowReopenModal(true); }}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow transition flex items-center space-x-1.5"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reabrir chamado</span>
             </button>
           )}
 
@@ -443,51 +603,143 @@ export const TicketDetailPage: React.FC = () => {
 
           {/* Campo de Envio de Mensagem */}
           <form
-            onSubmit={(e) => handleSendMessage(e, false)}
-            className="p-3 bg-white border-t border-slate-200 flex items-center space-x-2"
+            onSubmit={(e) => handleSendMessage(e, 'continuar_atendimento')}
+            className="p-3 bg-white border-t border-slate-200 flex flex-wrap items-center gap-2"
           >
-            {isStaff && (
-              <button
-                type="button"
-                onClick={() => handleSendMessage(undefined, true)}
-                className="px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-semibold whitespace-nowrap transition"
-                title="Envia a mensagem e muda o status para Aguardando Usuário"
-              >
-                Solicitar Informações
-              </button>
-            )}
-
             <input
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              disabled={ticket.status === 'concluido' && !isInternalNote}
               placeholder={
-                isInternalNote
-                  ? 'Digite uma nota interna para a equipe técnica...'
-                  : 'Digite sua mensagem ou resposta...'
+                ticket.status === 'concluido' && !isInternalNote
+                  ? 'Chamado concluído. Clique em "Reabrir chamado" para retomar o atendimento.'
+                  : isInternalNote
+                    ? 'Digite uma nota interna para a equipe técnica...'
+                    : 'Digite sua mensagem ou resposta...'
               }
-              className={`flex-1 border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 transition ${
+              className={`flex-1 min-w-[200px] border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 transition disabled:opacity-60 ${
                 isInternalNote
                   ? 'bg-amber-50/50 border-amber-300 focus:ring-amber-500'
                   : 'bg-slate-50 border-slate-200 focus:ring-blue-600 focus:bg-white'
               }`}
             />
 
-            <button
-              type="submit"
-              disabled={!inputText.trim()}
-              className={`p-2.5 text-white rounded-xl shadow transition disabled:opacity-50 ${
-                isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'
-              }`}
-              title="Enviar mensagem"
-            >
-              <Send className="w-4 h-4" />
-            </button>
+            {isStaff && !isInternalNote && !['concluido', 'cancelado'].includes(ticket.status) ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!inputText.trim()}
+                  onClick={() => handleSendMessage(undefined, 'aguardar_solicitante')}
+                  className="px-3 py-2 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 border border-amber-200 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5"
+                  title="Envia a resposta, pausa o tempo técnico e altera o status para Aguardando Solicitante"
+                >
+                  <PauseCircle className="w-3.5 h-3.5" />
+                  <span>Responder e aguardar solicitante</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={!inputText.trim()}
+                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow whitespace-nowrap transition flex items-center gap-1.5"
+                  title="Envia a resposta e mantém o chamado em atendimento contabilizando o tempo técnico"
+                >
+                  <PlayCircle className="w-3.5 h-3.5" />
+                  <span>Responder e continuar atendimento</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={!inputText.trim() || (ticket.status === 'concluido' && !isInternalNote)}
+                className={`p-2.5 text-white rounded-xl shadow transition disabled:opacity-50 ${
+                  isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+                title="Enviar mensagem"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            )}
           </form>
         </div>
 
-        {/* Coluna Lateral: Detalhes, Respostas do Formulário e Histórico (1 Coluna) */}
+        {/* Coluna Lateral: Tempos, Detalhes, Respostas do Formulário e Histórico (1 Coluna) */}
         <div className="space-y-4">
+          {/* Card Tempos do atendimento (SLA) */}
+          {ticket.sla && (() => {
+            const sla = ticket.sla;
+            const activeType = sla.intervalo_ativo?.tipo || null;
+            let liveExtraSec = 0;
+            if (sla.intervalo_ativo && !['concluido', 'cancelado'].includes(ticket.status)) {
+              const serverNowApprox = liveTickMs + serverOffsetMs;
+              const startMs = new Date(sla.intervalo_ativo.inicio).getTime();
+              const baseServerNow = new Date(sla.server_now).getTime();
+              liveExtraSec = Math.max(0, Math.round((serverNowApprox - baseServerNow) / 1000));
+              if (Number.isNaN(startMs)) liveExtraSec = 0;
+            }
+            const filaSec = sla.tempo_fila_seg + (activeType === 'fila' ? liveExtraSec : 0);
+            const tecSec = sla.tempo_tecnico_seg + (activeType === 'tecnico' ? liveExtraSec : 0);
+            const aguardSec = sla.tempo_aguardando_solicitante_seg + (activeType === 'aguardando_solicitante' ? liveExtraSec : 0);
+            const totalSec = filaSec + tecSec + aguardSec;
+
+            let statusMsg = 'Chamado concluído — contagem encerrada';
+            let statusColor = 'bg-slate-100 text-slate-700 border-slate-200';
+            if (ticket.status === 'cancelado') {
+              statusMsg = 'Chamado cancelado — contagem encerrada';
+            } else if (activeType === 'fila') {
+              statusMsg = 'Contabilizando tempo de espera na fila';
+              statusColor = 'bg-blue-50 text-blue-700 border-blue-200';
+            } else if (activeType === 'tecnico') {
+              statusMsg = 'Contabilizando tempo técnico';
+              statusColor = 'bg-cyan-50 text-cyan-800 border-cyan-200';
+            } else if (activeType === 'aguardando_solicitante') {
+              statusMsg = 'SLA técnico pausado — aguardando solicitante';
+              statusColor = 'bg-amber-50 text-amber-800 border-amber-200';
+            }
+
+            return (
+              <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-3">
+                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <Timer className="w-4 h-4 text-blue-600" />
+                  <span>Tempos do atendimento</span>
+                </h3>
+
+                <div className={`px-3 py-2 rounded-xl border text-[11px] font-semibold flex items-center gap-2 ${statusColor}`}>
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${activeType ? 'bg-current animate-pulse' : 'bg-slate-400'}`} />
+                  <span>{statusMsg}</span>
+                </div>
+
+                {sla.historico_sla_incompleto && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-800">
+                    Histórico anterior incompleto: alguns intervalos não puderam ser reconstruídos.
+                  </div>
+                )}
+
+                <div className="space-y-2 text-xs">
+                  <div className={`flex items-center justify-between p-2 rounded-xl border ${activeType === 'fila' ? 'bg-blue-50/70 border-blue-200' : 'bg-slate-50/60 border-slate-100'}`}>
+                    <span className="text-slate-600 font-medium">Espera na fila</span>
+                    <span className="font-mono font-bold text-slate-800">{formatSlaDuration(filaSec)}</span>
+                  </div>
+                  <div className={`flex items-center justify-between p-2 rounded-xl border ${activeType === 'tecnico' ? 'bg-cyan-50/70 border-cyan-200' : 'bg-slate-50/60 border-slate-100'}`}>
+                    <span className="text-slate-600 font-medium">Tempo técnico efetivo</span>
+                    <span className="font-mono font-bold text-slate-800">{formatSlaDuration(tecSec)}</span>
+                  </div>
+                  <div className={`flex items-center justify-between p-2 rounded-xl border ${activeType === 'aguardando_solicitante' ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50/60 border-slate-100'}`}>
+                    <span className="text-slate-600 font-medium">Aguardando solicitante</span>
+                    <span className="font-mono font-bold text-slate-800">{formatSlaDuration(aguardSec)}</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 px-1">
+                    <span className="text-slate-700 font-bold">Tempo total ativo</span>
+                    <span className="font-mono font-black text-slate-900">{formatSlaDuration(totalSec)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-slate-500">Reaberturas</span>
+                    <span className="font-bold text-slate-800">{sla.reaberturas_count}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Card de Informações do Chamado */}
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
@@ -719,13 +971,13 @@ export const TicketDetailPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal de Registro de Resolução */}
+      {/* Modal de Conclusão Definitiva pelo Técnico */}
       {showResolveModal && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-800">Registrar Solução do Atendimento</h3>
+            <h3 className="text-base font-bold text-slate-800">Concluir chamado</h3>
             <p className="text-xs text-slate-500">
-              Descreva detalhadamente o procedimento realizado para solucionar o chamado.
+              Descreva a solução aplicada. Ao confirmar, o chamado será concluído imediatamente e a contagem de SLA será encerrada.
             </p>
             <textarea
               rows={4}
@@ -743,26 +995,26 @@ export const TicketDetailPage: React.FC = () => {
               </button>
               <button
                 onClick={handleResolve}
-                disabled={!solucaoText.trim()}
+                disabled={solucaoText.trim().length < 5}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow"
               >
-                Concluir Atendimento
+                Concluir chamado
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal de Confirmação & Avaliação pelo Solicitante */}
+      {/* Modal de Avaliação de Satisfação Independente */}
       {showCompleteModal && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center">
-            <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto text-emerald-600">
-              <CheckCircle className="w-6 h-6" />
+            <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center mx-auto text-amber-500">
+              <Star className="w-6 h-6" />
             </div>
-            <h3 className="text-base font-bold text-slate-800">Confirmar Conclusão do Chamado</h3>
+            <h3 className="text-base font-bold text-slate-800">Avaliar Atendimento</h3>
             <p className="text-xs text-slate-500">
-              Como foi a qualidade do atendimento da equipe de TI da Santa Casa?
+              Como foi a qualidade do atendimento recebido? (Avaliação opcional)
             </p>
 
             {/* Estrelas 1 a 5 */}
@@ -796,17 +1048,79 @@ export const TicketDetailPage: React.FC = () => {
                 onClick={() => setShowCompleteModal(false)}
                 className="px-4 py-2 border rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
-                Voltar
+                Cancelar
               </button>
               <button
                 onClick={handleComplete}
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow"
+                className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow"
               >
-                Confirmar e Avaliar
+                Enviar Avaliação
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal de Reabertura de Chamado */}
+      {showReopenModal && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-slate-800">Reabrir chamado</h3>
+            <p className="text-xs text-slate-600">
+              Informe o motivo pelo qual este chamado precisa ser reaberto.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Motivo da reabertura <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={4}
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="Descreva o motivo da reabertura..."
+                className="w-full border border-slate-200 rounded-xl p-3 text-xs focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+            <div className="flex justify-end space-x-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowReopenModal(false)}
+                disabled={reopenLoading}
+                className="px-4 py-2 border rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleReopen}
+                disabled={reopenLoading || reopenReason.trim().length < 3}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow"
+              >
+                {reopenLoading ? 'Reabrindo...' : 'Confirmar reabertura'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Reclassificação de Categoria */}
+      {showReclassifyModal && ticket && (
+        <CategoryReclassifyModal
+          ticket={ticket}
+          onClose={() => setShowReclassifyModal(false)}
+          onSuccess={async ({ changedDepartment }) => {
+            setShowReclassifyModal(false);
+            if (changedDepartment && user?.perfil_codigo !== 'master' && ticket.solicitante_id !== user?.id) {
+              navigate('/technician/queue');
+              return;
+            }
+            try {
+              await loadTicketAndMessages(false);
+            } catch {
+              navigate('/technician/queue');
+            }
+          }}
+        />
       )}
     </div>
   );

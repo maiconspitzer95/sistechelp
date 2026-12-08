@@ -85,20 +85,35 @@ export const api = {
     const token = localStorage.getItem('sistech_token') || '';
     return `${BASE_URL}/tickets/${ticketId}/attachments/${attachmentId}/${download ? 'download' : 'preview'}?token=${encodeURIComponent(token)}`;
   },
-  assignTicket: (id: string, data: { tecnico_id?: string; motivo?: string }) =>
+  assignTicket: (id: string, data: { tecnico_id?: string | null; motivo?: string; devolver_fila?: boolean }) =>
     apiRequest(`/tickets/${id}/assign`, { method: 'POST', body: JSON.stringify(data) }),
+  returnTicketToQueue: (id: string, data?: { motivo?: string }) =>
+    apiRequest(`/tickets/${id}/return-to-queue`, { method: 'POST', body: JSON.stringify(data || {}) }),
   updateTicketStatus: (id: string, data: { status: string; motivo?: string }) =>
     apiRequest(`/tickets/${id}/status`, { method: 'POST', body: JSON.stringify(data) }),
+  reclassifyTicket: (
+    id: string,
+    data: { nova_categoria_id: string; motivo: string; respostas?: Record<string, any> }
+  ) => apiRequest(`/tickets/${id}/reclassify`, { method: 'POST', body: JSON.stringify(data) }),
   resolveTicket: (id: string, data: { solucao: string }) =>
     apiRequest(`/tickets/${id}/resolve`, { method: 'POST', body: JSON.stringify(data) }),
-  completeTicket: (id: string, data: { nota?: number; comentario?: string }) =>
+  completeTicket: (id: string, data: { solucao?: string; nota?: number; comentario?: string }) =>
     apiRequest(`/tickets/${id}/complete`, { method: 'POST', body: JSON.stringify(data) }),
+  rateTicket: (id: string, data: { nota: number; comentario?: string }) =>
+    apiRequest(`/tickets/${id}/rate`, { method: 'POST', body: JSON.stringify(data) }),
+  reopenTicket: (id: string, data: { justificativa: string }) =>
+    apiRequest(`/tickets/${id}/reopen`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Chat & Mensagens
   getMessages: (chamadoId: string) => apiRequest(`/chat/${chamadoId}`),
   sendMessage: (
     chamadoId: string,
-    data: { conteudo: string; eh_nota_interna?: boolean; solicitar_info?: boolean }
+    data: {
+      conteudo: string;
+      eh_nota_interna?: boolean;
+      solicitar_info?: boolean;
+      acao_resposta?: 'aguardar_solicitante' | 'continuar_atendimento';
+    }
   ) => apiRequest(`/chat/${chamadoId}`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Assistente Virtual Chip
