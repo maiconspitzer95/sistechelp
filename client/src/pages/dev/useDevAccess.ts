@@ -15,3 +15,9 @@ export function useDevAccess(userId?: string) {
   }, [userId]);
   return perms;
 }
+
+/** Modo visualização: acompanha os projetos sem permissões de ação (ex.: Técnico de Suporte da T.I.). */
+export function isConsultaOnly(p?: Record<string, boolean> | null) {
+  if (!p || !p.visualizar) return false;
+  return !['ver_equipe', 'atribuir', 'aprovar', 'assumir', 'priorizar', 'cadastrar', 'gerenciar', 'participar'].some((k) => p[k]);
+}

@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { query } from '../../config/database.js';
 import { AuthRequest } from '../../middlewares/auth.js';
 import {
-  PRIORIDADES, fail, wrap, tx, id, optId, text, date, oneOf, ids, requirePerm, seesAll, projectAccess, history,
+  PRIORIDADES, fail, wrap, tx, id, optId, text, date, oneOf, ids, requirePerm, operatesAll, projectAccess, denyReadOnly, history,
   recalcProgress, notify, projectRecipients, optionExists,
 } from './dev.common.js';
 import { devUpload, bodyData, cleanupFiles, sendStoredFile } from './dev.uploads.js';
@@ -27,6 +27,7 @@ async function contrib(req: AuthRequest, c?: any, lock = false) {
 // -----------------------------------------------------------------------------
 router.get('/projects/:id/requirements', wrap(async (req, res) => {
   const a = await projectAccess(req, req.params.id as string);
+  denyReadOnly(a);
   const rows = (await query(`SELECT r.*, u.nome AS responsavel_nome,
       (SELECT json_agg(json_build_object('id', x.id, 'nome_original', x.nome_original)) FROM dev_anexos x WHERE x.entidade='requisito' AND x.entidade_id=r.id AND x.ativo) AS anexos
     FROM dev_requisitos r LEFT JOIN usuarios u ON u.id=r.responsavel_id WHERE r.projeto_id=$1 ORDER BY r.codigo`, [a.project.id])).rows;
@@ -204,19 +205,22 @@ const MEETING_SELECT = `SELECT r.*, p.protocolo, p.titulo AS projeto_titulo, u.n
 
 router.get('/projects/:id/meetings', wrap(async (req, res) => {
   const a = await projectAccess(req, req.params.id as string);
+  denyReadOnly(a);
   res.json({ meetings: (await query(`${MEETING_SELECT} WHERE r.projeto_id=$1 ORDER BY r.data DESC, r.hora DESC NULLS LAST`, [a.project.id])).rows });
 }));
 
 router.get('/meetings', wrap(async (req, res) => {
   const perms = await requirePerm(req);
-  const f = projectFilters({}, req.user!.id, perms);
+  // Agenda completa somente para quem opera os projetos; no modo consulta, apenas as reuniões em que foi convidado.
+  const fullAgenda = operatesAll(perms);
+  const f = projectFilters({}, req.user!.id, fullAgenda ? perms : { ...perms, consultar: false });
   const params = [...f.params];
   const where: string[] = f.where ? [f.where.replace(/^WHERE /, '')] : [];
   if (req.query.de) { params.push(date(req.query.de, 'Data inicial')); where.push(`r.data >= $${params.length}`); }
   if (req.query.ate) { params.push(date(req.query.ate, 'Data final')); where.push(`r.data <= $${params.length}`); }
   if (req.query.situacao) { params.push(String(req.query.situacao)); where.push(`r.situacao = $${params.length}`); }
   // Participantes de reuniões também enxergam as reuniões em que foram convidados
-  if (!seesAll(perms)) {
+  if (!fullAgenda) {
     params.push(req.user!.id);
     const clause = where.shift();
     where.unshift(`(${clause} OR EXISTS (SELECT 1 FROM dev_reuniao_participantes rp WHERE rp.reuniao_id=r.id AND rp.usuario_id=$${params.length}))`);
@@ -350,6 +354,7 @@ router.post('/projects/:id/meetings/:mid/pending/:pid/task', wrap(async (req, re
 // -----------------------------------------------------------------------------
 router.get('/projects/:id/messages', wrap(async (req, res) => {
   const a = await projectAccess(req, req.params.id as string);
+  denyReadOnly(a);
   res.json({ messages: (await query(`SELECT m.*, u.nome AS autor_nome FROM dev_mensagens m JOIN usuarios u ON u.id=m.autor_id WHERE m.projeto_id=$1 ORDER BY m.created_at`, [a.project.id])).rows });
 }));
 
@@ -373,8 +378,9 @@ const DOC_CATEGORIES = ['requisitos', 'manuais', 'atas', 'diagramas', 'planilhas
 
 router.get('/projects/:id/attachments', wrap(async (req, res) => {
   const a = await projectAccess(req, req.params.id as string);
+  // Modo consulta: somente documentos não internos
   res.json({ attachments: (await query(`SELECT x.id, x.entidade, x.entidade_id, x.categoria, x.descricao, x.nome_original, x.mime_type, x.tamanho_bytes, x.interno, x.created_at, u.nome AS enviado_por_nome
-    FROM dev_anexos x LEFT JOIN usuarios u ON u.id=x.enviado_por_id WHERE x.projeto_id=$1 AND x.ativo ORDER BY x.created_at DESC`, [a.project.id])).rows });
+    FROM dev_anexos x LEFT JOIN usuarios u ON u.id=x.enviado_por_id WHERE x.projeto_id=$1 AND x.ativo ${a.readOnly ? "AND NOT x.interno AND x.entidade='projeto'" : ''} ORDER BY x.created_at DESC`, [a.project.id])).rows });
 }));
 
 router.post('/projects/:id/attachments', devUpload, wrap(async (req, res) => {
@@ -412,7 +418,11 @@ router.get('/attachments/:aid/:mode', wrap(async (req, res) => {
   if (x.projeto_id) {
     const p = (await query('SELECT solicitante_id FROM dev_projetos WHERE id=$1', [x.projeto_id])).rows[0];
     const requesterAllowed = p?.solicitante_id === req.user!.id && !x.interno;
-    if (!requesterAllowed) { (req.params as any).id = x.projeto_id; await projectAccess(req, x.projeto_id); }
+    if (!requesterAllowed) {
+      (req.params as any).id = x.projeto_id;
+      const a = await projectAccess(req, x.projeto_id);
+      if (a.readOnly && (x.interno || x.entidade !== 'projeto')) fail('Documento interno do projeto', 403);
+    }
   } else {
     await requirePerm(req);
   }
@@ -424,6 +434,7 @@ router.get('/attachments/:aid/:mode', wrap(async (req, res) => {
 // -----------------------------------------------------------------------------
 router.get('/projects/:id/deliveries', wrap(async (req, res) => {
   const a = await projectAccess(req, req.params.id as string);
+  denyReadOnly(a);
   res.json({ deliveries: (await query(`SELECT d.*, u.nome AS responsavel_nome,
       (SELECT json_agg(json_build_object('id', x.id, 'nome_original', x.nome_original)) FROM dev_anexos x WHERE x.entidade='entrega' AND x.entidade_id=d.id AND x.ativo) AS anexos
     FROM dev_entregas d LEFT JOIN usuarios u ON u.id=d.responsavel_id WHERE d.projeto_id=$1 ORDER BY d.data DESC, d.created_at DESC`, [a.project.id])).rows });

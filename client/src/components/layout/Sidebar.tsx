@@ -29,7 +29,7 @@ import {
   PackageCheck,
   Settings2,
 } from 'lucide-react';
-import { useDevAccess } from '../../pages/dev/useDevAccess';
+import { useDevAccess, isConsultaOnly } from '../../pages/dev/useDevAccess';
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
@@ -37,6 +37,7 @@ export const Sidebar: React.FC = () => {
   useEffect(()=>{apiRequest('/stock/permissions').then(r=>setStockAccess(r.permissions.includes('visualizar'))).catch(()=>setStockAccess(false));},[user]);
   const permissoes = Array.isArray(user?.permissoes) ? user.permissoes : [];
   const devPerms = useDevAccess(user?.id);
+  const devConsulta = isConsultaOnly(devPerms); // Técnico de Suporte da T.I.: somente acompanhamento
   const [devOpen, setDevOpen] = useState(() => localStorage.getItem('sic_menu_dev') !== 'fechado');
   const toggleDev = () => { setDevOpen((v) => { localStorage.setItem('sic_menu_dev', v ? 'fechado' : 'aberto'); return !v; }); };
 
@@ -52,6 +53,7 @@ export const Sidebar: React.FC = () => {
     isGestor ||
     Boolean(user?.pode_atender) ||
     user?.perfil_codigo === 'tecnico' ||
+    user?.perfil_codigo === 'desenvolvedor' ||
     permissoes.some((p) =>
       ['tickets:handle', 'tickets:view', 'tickets:assign', 'chat:internal_notes'].includes(p)
     );
@@ -149,12 +151,14 @@ export const Sidebar: React.FC = () => {
                 <NavLink to="/dev" end className={linkClass}><LayoutDashboard className="w-4 h-4 text-cyan-400" /><span>Visão Geral</span></NavLink>
                 {devPerms.cadastrar && <NavLink to="/dev/novo" className={linkClass}><FilePlus2 className="w-4 h-4 text-emerald-400" /><span>Cadastrar Projeto</span></NavLink>}
                 <NavLink to="/dev/fila" className={linkClass}><ListTodo className="w-4 h-4 text-blue-400" /><span>Fila de Projetos</span></NavLink>
-                <NavLink to="/dev/meus" className={linkClass}><UserCheck className="w-4 h-4 text-cyan-400" /><span>Meus Projetos</span></NavLink>
+                {!devConsulta && <NavLink to="/dev/meus" className={linkClass}><UserCheck className="w-4 h-4 text-cyan-400" /><span>Meus Projetos</span></NavLink>}
                 {devPerms.ver_equipe && <NavLink to="/dev/equipe" className={linkClass}><Users className="w-4 h-4 text-violet-400" /><span>Projetos da Equipe</span></NavLink>}
                 <NavLink to="/dev/backlog" className={linkClass}><Layers className="w-4 h-4 text-amber-400" /><span>Backlog</span></NavLink>
                 <NavLink to="/dev/kanban" className={linkClass}><Columns3 className="w-4 h-4 text-blue-400" /><span>Quadro Kanban</span></NavLink>
-                <NavLink to="/dev/agenda" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Agenda de Reuniões</span></NavLink>
-                <NavLink to="/dev/atividades" className={linkClass}><Clock className="w-4 h-4 text-emerald-400" /><span>Registro de Atividades</span></NavLink>
+                {devConsulta
+                  ? <NavLink to="/reunioes" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Minhas Reuniões</span></NavLink>
+                  : <NavLink to="/dev/agenda" className={linkClass}><CalendarDays className="w-4 h-4 text-pink-400" /><span>Agenda de Reuniões</span></NavLink>}
+                {!devConsulta && <NavLink to="/dev/atividades" className={linkClass}><Clock className="w-4 h-4 text-emerald-400" /><span>Registro de Atividades</span></NavLink>}
                 <NavLink to="/dev/sistemas" className={linkClass}><Server className="w-4 h-4 text-cyan-400" /><span>Catálogo de Sistemas</span></NavLink>
                 <NavLink to="/dev/entregues" className={linkClass}><PackageCheck className="w-4 h-4 text-emerald-400" /><span>Projetos Entregues</span></NavLink>
                 {devPerms.indicadores && <NavLink to="/dev/indicadores" className={linkClass}><BarChart3 className="w-4 h-4 text-amber-400" /><span>Indicadores</span></NavLink>}

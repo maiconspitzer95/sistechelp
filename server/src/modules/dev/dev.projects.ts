@@ -90,12 +90,12 @@ router.get('/meta', wrap(async (req, res) => {
   let users: any[] = [];
   let eligible: any[] = [];
   if (perms.visualizar) {
-    users = (await query("SELECT u.id, u.nome, s.nome AS setor FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id WHERE u.ativo ORDER BY u.nome LIMIT 5000")).rows;
+    users = (await query("SELECT u.id, u.nome, u.login, s.nome AS setor FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id WHERE u.ativo ORDER BY u.nome LIMIT 5000")).rows;
+    // Desenvolvedores elegíveis: carregados das permissões atuais (Master, Gestor de T.I. autorizado, perfil Desenvolvedor autorizado)
     eligible = (await query(`
-      SELECT u.id, u.nome FROM usuarios u
-      WHERE u.ativo AND (EXISTS (SELECT 1 FROM dev_equipe d WHERE d.usuario_id=u.id AND d.ativo)
-        OR dev_tem_permissao(u.id,'assumir') OR dev_tem_permissao(u.id,'gerenciar'))
-      ORDER BY u.nome LIMIT 500`)).rows;
+      SELECT u.id, u.nome, u.login, pf.nome AS perfil FROM usuarios u JOIN perfis pf ON pf.id=u.perfil_id
+      WHERE u.ativo AND dev_elegivel_desenvolvedor(u.id)
+      ORDER BY u.nome LIMIT 1000`)).rows;
   }
   const matrix = (await query("SELECT valor FROM configuracoes WHERE chave='dev_prioridade_matriz'")).rows[0]?.valor;
   res.json({ permissions: perms, options, sectors, systems, users, eligible, matrix, etapas: ETAPAS.map((e) => ({ codigo: e, nome: ETAPA_NOMES[e] })), situacoes: SITUACAO_NOMES });
@@ -110,8 +110,7 @@ router.get('/permissions', wrap(async (req, res) => {
 // Elegibilidade e helpers
 // -----------------------------------------------------------------------------
 async function assertEligible(c: any, userId: string, label = 'Responsável') {
-  const r = await c.query(`SELECT 1 FROM usuarios u WHERE u.id=$1 AND u.ativo AND (EXISTS (SELECT 1 FROM dev_equipe d WHERE d.usuario_id=u.id AND d.ativo)
-      OR dev_tem_permissao(u.id,'assumir') OR dev_tem_permissao(u.id,'gerenciar') OR dev_tem_permissao(u.id,'participar'))`, [userId]);
+  const r = await c.query('SELECT 1 FROM usuarios u WHERE u.id=$1 AND u.ativo AND dev_elegivel_desenvolvedor(u.id)', [userId]);
   if (!r.rowCount) fail(`${label} não pertence à equipe de desenvolvimento autorizada`);
 }
 async function assertActiveUser(c: any, userId: string, label = 'Usuário') {
@@ -207,10 +206,17 @@ router.get('/projects/:id', wrap(async (req, res) => {
   const nextMeetings = (await query(`SELECT id, titulo, data, hora FROM dev_reunioes WHERE projeto_id=$1 AND situacao='agendada' AND data >= CURRENT_DATE ORDER BY data, hora LIMIT 5`, [a.project.id])).rows;
   const hours = (await query('SELECT COALESCE(sum(minutos),0)::int AS minutos FROM dev_horas WHERE projeto_id=$1 AND ativo', [a.project.id])).rows[0].minutos;
   const taskCount = (await query("SELECT count(*)::int AS total, count(*) FILTER (WHERE status='concluida')::int AS concluidas FROM dev_tarefas WHERE projeto_id=$1 AND ativo", [a.project.id])).rows[0];
-  res.json({
-    project: { ...project, ...full }, team, setores, evaluations, nextTasks, nextMeetings, minutos: hours, tasks: taskCount,
-    access: { canEdit: a.canEdit, canContribute: a.canContribute, isResponsible: a.isResponsible, isMember: a.isMember, perms: a.perms },
-  });
+  const access = { canEdit: a.canEdit, canContribute: a.canContribute, isResponsible: a.isResponsible, isMember: a.isMember, readOnly: a.readOnly, perms: a.perms };
+  if (a.readOnly) {
+    // Modo consulta: somente o andamento — sem observações internas, avaliações, reuniões ou horas.
+    const { observacoes_internas, chamado_status_original, ...publicFull } = full;
+    const { revisao_motivo, prioridade_manual, ...publicProject } = project;
+    return res.json({
+      project: { ...publicProject, ...publicFull }, team: team.filter((m: any) => m.ativo).map((m: any) => ({ id: m.id, nome: m.nome, papel: m.papel, ativo: m.ativo, created_at: m.created_at })),
+      setores, evaluations: [], nextTasks, nextMeetings: [], minutos: null, tasks: taskCount, access,
+    });
+  }
+  res.json({ project: { ...project, ...full }, team, setores, evaluations, nextTasks, nextMeetings, minutos: hours, tasks: taskCount, access });
 }));
 
 router.put('/projects/:id', wrap(async (req, res) => {
@@ -518,8 +524,19 @@ router.post('/projects/:id/priority', wrap(async (req, res) => {
 // -----------------------------------------------------------------------------
 // Histórico e tempos
 // -----------------------------------------------------------------------------
+const HISTORICO_CONSULTA = ['cadastro', 'etapa', 'aprovacao', 'retorno', 'reprovacao', 'espera', 'suspensao', 'retomada', 'cancelamento',
+  'entrega', 'prazo', 'responsavel', 'transferencia', 'equipe', 'tarefa', 'versao'];
 router.get('/projects/:id/history', wrap(async (req, res) => {
   const a = await projectAccess(req, req.params.id as string);
+  if (a.readOnly) {
+    // Histórico destinado à consulta: somente eventos de andamento, sem dados técnicos internos.
+    return res.json({
+      history: (await query(`SELECT h.id, h.projeto_id, h.usuario_id, h.tipo, h.descricao, h.etapa_anterior, h.etapa_nova, h.situacao_anterior, h.situacao_nova,
+          h.justificativa, h.created_at, u.nome AS usuario_nome
+        FROM dev_historico h LEFT JOIN usuarios u ON u.id=h.usuario_id WHERE h.projeto_id=$1 AND h.tipo = ANY($2::text[]) ORDER BY h.created_at DESC, h.id`,
+        [a.project.id, HISTORICO_CONSULTA])).rows,
+    });
+  }
   res.json({
     history: (await query(`SELECT h.*, u.nome AS usuario_nome FROM dev_historico h LEFT JOIN usuarios u ON u.id=h.usuario_id WHERE h.projeto_id=$1 ORDER BY h.created_at DESC, h.id`, [a.project.id])).rows,
   });

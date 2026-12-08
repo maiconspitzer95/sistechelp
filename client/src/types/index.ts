@@ -20,7 +20,7 @@ export interface User {
   login: string;
   email: string | null;
   cargo?: string;
-  perfil_codigo: 'master' | 'gestor' | 'tecnico' | 'colaborador';
+  perfil_codigo: 'master' | 'gestor' | 'tecnico' | 'desenvolvedor' | 'colaborador';
   perfil_nome: string;
   permissoes: string[];
   setor_id: string | null;

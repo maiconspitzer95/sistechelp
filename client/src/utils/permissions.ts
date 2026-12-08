@@ -17,7 +17,7 @@ export function hasStaffOrManagementAccess(user: User | null | undefined): boole
   if (Boolean(user.pode_atender)) return true;
 
   // 3. Perfis técnicos ou gestores
-  if (user.perfil_codigo === 'tecnico' || user.perfil_codigo === 'gestor') return true;
+  if (['tecnico', 'desenvolvedor', 'gestor'].includes(user.perfil_codigo)) return true;
 
   // 4. Verificação de permissões efetivas além de colaborador comum
   const permissoes = Array.isArray(user.permissoes) ? user.permissoes : [];

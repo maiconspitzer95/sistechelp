@@ -17,7 +17,7 @@ import { useAuth } from '../../contexts/AuthContext';
 export const KnowledgeBasePage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isTechOrAdmin = user?.pode_atender || ['master', 'gestor', 'tecnico'].includes(user?.perfil_codigo || '');
+  const isTechOrAdmin = user?.pode_atender || ['master', 'gestor', 'tecnico', 'desenvolvedor'].includes(user?.perfil_codigo || '');
 
   useEffect(() => {
     if (user && !isTechOrAdmin) {

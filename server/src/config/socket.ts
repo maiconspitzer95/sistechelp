@@ -16,7 +16,7 @@ interface SocketUser {
 }
 
 function isStaffUser(u: SocketUser): boolean {
-  return u.perfil_codigo === 'master' || u.pode_atender || ['tecnico', 'gestor'].includes(u.perfil_codigo);
+  return u.perfil_codigo === 'master' || u.pode_atender || ['tecnico', 'desenvolvedor', 'gestor'].includes(u.perfil_codigo);
 }
 
 export function initSocketIO(httpServer: HttpServer): SocketIOServer {

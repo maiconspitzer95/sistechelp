@@ -28,7 +28,7 @@ export const SITUACAO_NOMES: Record<string, string> = {
 export const PRIORIDADES = ['baixa', 'media', 'alta', 'critica'];
 export const PRIORIDADE_NOMES: Record<string, string> = { baixa: 'Baixa', media: 'Média', alta: 'Alta', critica: 'Crítica' };
 export const PERMISSOES = [
-  'visualizar', 'cadastrar', 'assumir', 'gerenciar', 'participar', 'ver_equipe', 'atribuir',
+  'visualizar', 'consultar', 'cadastrar', 'assumir', 'gerenciar', 'participar', 'ver_equipe', 'atribuir',
   'aprovar', 'priorizar', 'catalogo', 'indicadores', 'exportar', 'configurar',
 ] as const;
 /** Permissões configuráveis na matriz: as do módulo + consulta restrita às reuniões em que o usuário foi convidado. */
@@ -106,7 +106,7 @@ let installedCache: { value: boolean; at: number } | null = null;
 export async function isInstalled(): Promise<boolean> {
   if (installedCache && installedCache.value && Date.now() - installedCache.at < 60000) return true;
   const r = await query(`SELECT to_regclass('public.dev_projetos') IS NOT NULL AND to_regprocedure('dev_tem_permissao(uuid,text)') IS NOT NULL
-    AND to_regclass('public.dev_reuniao_respostas') IS NOT NULL AS ok`); // v2 (confirmação de presença) também aplicada
+    AND to_regclass('public.dev_reuniao_respostas') IS NOT NULL AND to_regprocedure('dev_elegivel_desenvolvedor(uuid)') IS NOT NULL AS ok`); // v2 e v3 aplicadas
   installedCache = { value: Boolean(r.rows[0]?.ok), at: Date.now() };
   return installedCache.value;
 }
@@ -135,9 +135,17 @@ export async function requireAnyPerm(req: AuthRequest, ...options: (typeof PERMI
   if (!p.visualizar || !options.some((n) => p[n])) fail('Acesso negado ao módulo de Desenvolvimento', 403);
   return p;
 }
-/** Usuários que podem ver todos os projetos (fila, equipe, gestão). */
-export function seesAll(p: Perms) {
+/** Permissões operacionais/gestão que dão visão completa de todos os projetos. */
+export function operatesAll(p: Perms) {
   return p.ver_equipe || p.atribuir || p.aprovar || p.assumir || p.priorizar;
+}
+/** Usuários que podem ver todos os projetos (fila, equipe, gestão ou consulta). */
+export function seesAll(p: Perms) {
+  return operatesAll(p) || p.consultar;
+}
+/** Modo visualização: acompanha os projetos sem nenhuma ação (ex.: Técnico de Suporte da T.I.). */
+export function isConsultaOnly(p: Perms) {
+  return p.visualizar && !operatesAll(p) && !p.cadastrar && !p.gerenciar && !p.participar;
 }
 
 export interface ProjectAccess {
@@ -147,6 +155,7 @@ export interface ProjectAccess {
   isMember: boolean;
   canEdit: boolean;       // dados do projeto, etapas, equipe, entregas
   canContribute: boolean; // tarefas, requisitos, reuniões, mensagens, anexos, horas
+  readOnly: boolean;      // somente consulta: sem dados internos e sem nenhuma alteração
 }
 export async function projectAccess(req: AuthRequest, projectId: string, c?: any, lock = false): Promise<ProjectAccess> {
   await requireInstalled();
@@ -158,9 +167,14 @@ export async function projectAccess(req: AuthRequest, projectId: string, c?: any
   const isResponsible = project.responsavel_id === uid;
   const isMember = isResponsible || (await runner.query('SELECT 1 FROM dev_projeto_equipe WHERE projeto_id=$1 AND usuario_id=$2 AND ativo LIMIT 1', [project.id, uid])).rowCount > 0;
   if (!perms.visualizar || !(seesAll(perms) || isMember)) fail('Acesso negado a este projeto', 403);
-  const canEdit = perms.atribuir || (perms.gerenciar && isResponsible);
+  const readOnly = !isMember && !operatesAll(perms);
+  const canEdit = !readOnly && (perms.atribuir || (perms.gerenciar && isResponsible));
   const canContribute = canEdit || (isMember && (perms.participar || perms.gerenciar));
-  return { project, perms, isResponsible, isMember, canEdit, canContribute };
+  return { project, perms, isResponsible, isMember, canEdit, canContribute, readOnly };
+}
+/** Bloqueia áreas internas do projeto (requisitos, reuniões, comunicação, entregas) no modo consulta. */
+export function denyReadOnly(a: ProjectAccess) {
+  if (a.readOnly) fail('Acesso somente para acompanhar o andamento do projeto', 403);
 }
 
 // -----------------------------------------------------------------------------

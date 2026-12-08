@@ -11,6 +11,8 @@ const TABS: [string, string][] = [
   ['visao', 'Visão Geral'], ['requisitos', 'Requisitos'], ['reunioes', 'Reuniões'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'],
   ['documentos', 'Documentos'], ['comunicacao', 'Comunicação'], ['historico', 'Histórico'], ['entregas', 'Entregas'],
 ];
+/** Abas disponíveis no modo visualização (sem requisitos, reuniões, comunicação interna e entregas). */
+const TABS_CONSULTA = ['visao', 'tarefas', 'equipe', 'documentos', 'historico'];
 const DOC_CAT: Record<string, string> = { requisitos: 'Requisitos', manuais: 'Manuais', atas: 'Atas', diagramas: 'Diagramas', planilhas: 'Planilhas', imagens: 'Imagens', documentos: 'Documentos', outros: 'Outros' };
 const FASE_NOME: Record<string, string> = { ...ETAPA, aguardando_informacoes: 'Aguardando informações', suspenso: 'Suspenso', sem_responsavel: 'Sem responsável' };
 
@@ -22,7 +24,7 @@ export const DevProjectPage: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('aba') || 'visao';
+  const tabParam = params.get('aba') || 'visao';
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const load = useCallback(() => { dev.get(`/projects/${id}`).then((r) => { setData(r); setError(''); }).catch((e) => setError(e.message)); }, [id]);
@@ -33,6 +35,8 @@ export const DevProjectPage: React.FC = () => {
   const p = data.project;
   const acc = data.access;
   const encerrado = ['reprovado', 'cancelado'].includes(p.situacao);
+  const tabs = acc.readOnly ? TABS.filter(([k]) => TABS_CONSULTA.includes(k)) : TABS;
+  const tab = tabs.some(([k]) => k === tabParam) ? tabParam : 'visao';
   return (
     <div className="dev dev-page">
       <PageHead icon={<FolderKanban className="w-6 h-6 text-cyan-300" />} title={`${p.protocolo} — ${p.titulo}`} subtitle={`${p.tipo_nome || p.tipo} · origem: ${p.origem_nome || p.origem}${p.chamado_protocolo ? ` · integrado do chamado ${p.chamado_protocolo}` : ''}`}>
@@ -50,7 +54,7 @@ export const DevProjectPage: React.FC = () => {
           <span key={k} className={`dev-badge ${k === p.etapa ? (k === 'entregue' ? 'b-entregue' : 'b-etapa') : etapaIdx(k) < etapaIdx(p.etapa) ? 'b-baixa' : ''}`} style={k === p.etapa ? { outline: '2px solid #60a5fa' } : { opacity: etapaIdx(k) < etapaIdx(p.etapa) ? 0.9 : 0.45 }}>{v}</span>
         ))}{p.situacao !== 'ativo' && <span className={`dev-badge b-sit-${p.situacao}`}>{SITUACAO[p.situacao]}</span>}</div>
       </section>
-      <div className="dev-tabs">{TABS.map(([k, v]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setParams({ aba: k }, { replace: true })}>{v}</button>)}</div>
+      <div className="dev-tabs">{tabs.map(([k, v]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setParams({ aba: k }, { replace: true })}>{v}</button>)}</div>
       {tab === 'visao' && <OverviewTab data={data} reload={load} />}
       {tab === 'requisitos' && <RequirementsTab project={p} acc={acc} />}
       {tab === 'reunioes' && <MeetingsTab project={p} acc={acc} />}
@@ -85,7 +89,7 @@ const OverviewTab: React.FC<{ data: any; reload: () => void }> = ({ data, reload
     ['Responsável', p.responsavel_nome || 'Sem responsável'], ['Participantes', p.participantes || '—'], ['Solicitante', p.solicitante_nome || '—'],
     ['Setor solicitante', p.setor_nome || '—'], ['Setores beneficiados', p.setores_beneficiados || '—'], ['Sistema', p.sistema_nome || '—'],
     ['Complexidade', p.complexidade_nome || 'Não avaliada'], ['Esforço estimado', p.estimativa_horas != null ? `${Number(p.estimativa_horas)} h` : '—'],
-    ['Horas trabalhadas', fmtMinutes(data.minutos)], ['Tarefas', `${data.tasks.concluidas}/${data.tasks.total} concluídas`],
+    ...(data.access.readOnly ? [] : [['Horas trabalhadas', fmtMinutes(data.minutos)] as [string, React.ReactNode]]), ['Tarefas', `${data.tasks.concluidas}/${data.tasks.total} concluídas`],
     ['Cadastro', fmtDateTime(p.created_at)], ['Início real', fmtDate(p.data_inicio_real)], ['Previsão de entrega', <>{fmtDate(p.previsao_entrega)}{p.atrasado && <span className="dev-badge b-atraso ml-2">Atrasado</span>}</>],
     ['Conclusão real', fmtDate(p.data_conclusao_real)], ['Canal', p.canal === 'portal' ? 'Portal do colaborador' : p.canal === 'chamado' ? 'Integrado de chamado' : 'Cadastro interno'],
   ];
@@ -127,9 +131,9 @@ const OverviewTab: React.FC<{ data: any; reload: () => void }> = ({ data, reload
         <section className="dev-panel"><h2>Próximas tarefas</h2>
           {data.nextTasks.map((t: any) => <div key={t.id} className="dev-small mb-1"><b>{t.titulo}</b> · {TASK_STATUS[t.status]} · {t.responsavel_nome || 'sem responsável'} · prazo {fmtDate(t.prazo)}</div>)}
           {!data.nextTasks.length && <p className="dev-empty">Nenhuma tarefa pendente.</p>}</section>
-        <section className="dev-panel"><h2>Próximas reuniões</h2>
+        {!data.access.readOnly && <section className="dev-panel"><h2>Próximas reuniões</h2>
           {data.nextMeetings.map((m: any) => <div key={m.id} className="dev-small mb-1"><b>{m.titulo}</b> · {fmtDate(m.data)} {m.hora ? String(m.hora).slice(0, 5) : ''}</div>)}
-          {!data.nextMeetings.length && <p className="dev-empty">Nenhuma reunião agendada.</p>}</section>
+          {!data.nextMeetings.length && <p className="dev-empty">Nenhuma reunião agendada.</p>}</section>}
         <section className="dev-panel"><h2>Tempos do projeto</h2>
           {!times ? <Loading /> : <>
             {times.cadastro_historico && <p className="dev-hint mb-2">Projeto histórico: tempos anteriores ao cadastro não foram registrados.</p>}

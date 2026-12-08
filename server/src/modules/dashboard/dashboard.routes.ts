@@ -4,6 +4,6 @@ import { authMiddleware, requireRole } from '../../middlewares/auth.js';
 
 const router = Router();
 
-router.get('/overview', authMiddleware, requireRole(['master', 'gestor', 'tecnico']), getDashboardOverview);
+router.get('/overview', authMiddleware, requireRole(['master', 'gestor', 'tecnico', 'desenvolvedor']), getDashboardOverview);
 
 export default router;

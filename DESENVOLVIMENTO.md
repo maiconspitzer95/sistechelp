@@ -86,6 +86,7 @@ As permissões são verificadas **no backend** em todas as rotas. O menu apenas 
 | Código | Significado |
 |---|---|
 | `visualizar` | Acessar o módulo (vê os próprios projetos) |
+| `consultar` (v3) | Acompanhar **todos** os projetos somente para leitura (modo visualização), sem dados internos |
 | `cadastrar` | Cadastrar projetos |
 | `assumir` | Assumir projetos da fila (vê a fila completa) |
 | `gerenciar` | Gerenciar projetos sob sua responsabilidade |
@@ -103,12 +104,47 @@ As permissões são verificadas **no backend** em todas as rotas. O menu apenas 
 - **Master:** acesso total, sempre.
 - **Gestor** vinculado ao grupo de atendimento da T.I. (`equipes_atendimento.slug = 'ti'`): acesso gerencial completo, exceto `configurar`.
 - **Demais usuários:** recebem a soma das permissões concedidas por **usuário, perfil, setor e grupo de atendimento**. A matriz fica em Configurações → Permissões, e as alterações são auditadas em `auditoria`.
-- **Padrão inicial:** somente na primeira instalação, o grupo de atendimento da T.I. recebe `visualizar`, `cadastrar`, `assumir`, `gerenciar` e `participar`.
+- **Padrão inicial (v1):** o grupo de atendimento da T.I. recebia `visualizar`, `cadastrar`, `assumir`, `gerenciar` e `participar`. **A v3 substitui esse padrão** (veja 2.1).
 - Colaboradores sem perfil técnico que recebam `visualizar` passam a ver o menu lateral com a seção DESENVOLVIMENTO.
 - **`reunioes_convidado` (v2):**
   - Concedida automaticamente a todos os perfis, uma única vez, na aplicação da v2. Pode ser revogada na matriz.
   - O backend (`/api/dev/invites`) exige essa permissão (ou `visualizar`) **e** que o usuário seja participante da reunião.
   - Para quem não foi convidado, a resposta é 404, sem revelar a reunião.
+
+### 2.1 Perfis do SIC e matriz de permissões (v3)
+
+O campo **Perfil de Acesso** (cadastro e edição de usuários) apresenta, nesta ordem: Administrador Master, Colaborador, Gestor de Atendimento, Técnico de Suporte e **Desenvolvedor**. As opções vêm da tabela `perfis`, sem lista fixa no código.
+
+- **Desenvolvedor (novo):** mesmas permissões do SIC do Técnico de Suporte, copiadas do perfil `tecnico`. Ele continua atendendo chamados normalmente, respeitando os grupos de atendimento autorizados. Em todos os pontos onde o SIC reconhecia `tecnico`, `desenvolvedor` foi incluído: autenticação de socket, filas, chat, painel técnico, base de conhecimento e menu. Além disso, ele recebe pela matriz as permissões operacionais do Desenvolvimento.
+- **Técnico de Suporte do grupo T.I.:** modo visualização. Vê o menu Desenvolvimento e a faixa “Modo de visualização — Você possui acesso somente para acompanhar o andamento dos projetos.”. Todos os botões de ação ficam ocultos e o backend recusa qualquer alteração com 403.
+- **Técnicos e gestores de Comunicação e Marketing ou de Manutenção:** sem acesso automático. As concessões são por grupo, e o grupo deles não recebe nenhuma.
+- **Somente o Master concede o perfil Administrador Master.** A regra vale na tela e no servidor.
+- **Auditoria das alterações de perfil:** `auditoria.acao = 'alteracao_perfil_usuario'`, com o perfil anterior e o novo. A auditoria de edição de usuário deixou de gravar o hash da senha.
+
+| Ação | Master | Gestor de T.I. | Desenvolvedor | Técnico da T.I. | Técnico/gestor de outros grupos | Colaborador |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Menu Desenvolvimento | ✔ | ✔ | ✔ | ✔ (consulta) | — | — |
+| Ver fila, solicitações, projetos em andamento e concluídos | ✔ | ✔ | ✔ | ✔ (leitura) | — | só as próprias solicitações |
+| Cadastrar projeto interno | ✔ | ✔ | ✔ | — | — | — |
+| Assumir projeto | ✔ | ✔ | ✔ | — | — | — |
+| Atualizar projeto (responsável) ou contribuir (participante) | ✔ | ✔ | ✔ | — | — | — |
+| Requisitos, tarefas, etapas, observações, documentos, atividades | ✔ | ✔ | ✔ (projetos autorizados) | — | — | — |
+| Agendar reuniões, adicionar participantes, acompanhar confirmações | ✔ | ✔ | ✔ (projetos autorizados) | — | — | — |
+| Encaminhar para aprovação | ✔ | ✔ | ✔ (responsável) | — | — | — |
+| **Aprovar / reprovar / pular a aprovação** | ✔ | ✔ | **—** | — | — | — |
+| Atribuir/transferir responsável, priorizar | ✔ | ✔ | — | — | — | — |
+| Configurar o módulo e alterar permissões | ✔ | — | — | — | — | — |
+| Confirmar presença em reunião para a qual foi convidado | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+
+- **Fonte das permissões:** o Desenvolvedor recebe `visualizar`, `cadastrar`, `assumir`, `gerenciar`, `participar` e `reunioes_convidado` por **perfil**. O grupo T.I. recebe `visualizar` e `consultar`. O Master pode ajustar tudo em Configurações → Permissões.
+- **Modo consulta (backend):** quando o usuário não participa do projeto e só tem `consultar`:
+  - `GET /projects/:id` omite observações internas, avaliações de prioridade, reuniões e horas;
+  - o histórico traz só eventos de andamento, sem o campo `dados`;
+  - os documentos listados são apenas os não internos do projeto;
+  - requisitos, comunicação, reuniões e entregas do projeto respondem 403;
+  - a agenda mostra só as reuniões em que o usuário foi convidado;
+  - na tela, a aba “Agenda de Reuniões” vira “Minhas Reuniões” (`/reunioes`).
+- **Desenvolvedores participantes / responsável:** a lista é carregada da função `dev_elegivel_desenvolvedor(usuario)`. Ela inclui o usuário ativo com `visualizar` e (`gerenciar` ou `participar`): na prática, Masters ativos, Gestores de T.I. autorizados e Desenvolvedores autorizados. Não há nomes, IDs ou logins fixos. A seleção tem pesquisa por nome ou login.
 
 ---
 
@@ -132,10 +168,20 @@ Arquivo: `server/src/database/desenvolvimento.sql`. A migration é incremental, 
 
 - **Função de permissão:** `dev_tem_permissao(usuario uuid, permissao text)`.
 - **Chaves em `configuracoes`:** `dev_prioridade_matriz` e `dev_notificacoes`.
-- **Versões aplicadas** (`sic_migracoes`): `desenvolvimento_v1` e `desenvolvimento_v2_reunioes`.
+- **Versões aplicadas** (`sic_migracoes`): `desenvolvimento_v1`, `desenvolvimento_v2_reunioes` e `desenvolvimento_v3_perfis`.
   - A v2 está no mesmo arquivo e roda com o mesmo `npm run dev:migrate`.
   - Ela só acrescenta colunas, uma tabela e a nova permissão.
   - Os convites anteriores ficam “Aguardando confirmação” e nenhuma resposta é inventada.
+- **v3 — perfil Desenvolvedor e modo consulta** (mesmo arquivo, mesmo comando):
+  - Insere o perfil `desenvolvedor` em `perfis`, com as permissões do SIC copiadas de `tecnico` (`ON CONFLICT DO NOTHING`).
+  - Acrescenta `consultar` à lista válida de `dev_permissoes`.
+  - Cria a função `dev_elegivel_desenvolvedor(uuid)`.
+  - Uma única vez, protegida por `desenvolvimento_v3_perfis`:
+    - concede as permissões operacionais ao perfil Desenvolvedor;
+    - concede `consultar` ao grupo T.I.;
+    - **remove do grupo T.I.** as concessões `cadastrar`, `assumir`, `gerenciar` e `participar`. Antes, elas são gravadas em `auditoria` (`acao = 'dev_permissoes_migracao_v3'`), o que permite restaurá-las.
+  - Nenhum usuário, chamado, projeto, reunião ou histórico é alterado pela migration.
+  - **A troca de perfil de um usuário** (ex.: Estefanio → Desenvolvedor) é feita pela tela de usuários ou pela API, nunca pela migration. Assim fica registrada na auditoria.
 
 ### Integração dos chamados “Novo Software”
 O script de migração (e o botão em Configurações → Integração) converte os chamados existentes da categoria `novo-programa` em projetos:
@@ -204,16 +250,18 @@ npm run dev:migrate
 - Variáveis opcionais: `PG_BIN` (pasta do `pg_dump.exe`, se não estiver em `C:\Program Files\PostgreSQL\17\bin`) e `BACKUP_DIR`.
 - O usuário do banco (`mp_app`) precisa ter permissão de `CREATE` no schema `public`. A migration não exige superusuário.
 
-**Reinício do serviço** — somente com autorização, em janela combinada:
+**Atenção à v3:** a partir dela, Técnicos de Suporte do grupo T.I. passam a ter só consulta no Desenvolvimento. Antes de reiniciar, altere para **Desenvolvedor**, em Usuários → Editar → Perfil de Acesso, quem precisa continuar operando projetos.
+
+**Reinício do serviço** — somente com autorização, em janela combinada. Confira o nome do processo com `pm2 list` (no servidor atual ele se chama `sic`):
 
 ```powershell
-pm2 restart sistech
+pm2 restart sic
 ```
 
 Confira em seguida:
 
 ```powershell
-pm2 logs sistech --lines 50
+pm2 logs sic --lines 50
 ```
 
 Valide também `http://IP-DO-SERVIDOR:5002/api/health`.
@@ -224,7 +272,7 @@ Valide também `http://IP-DO-SERVIDOR:5002/api/health`.
 npm run dev:test
 ```
 
-O comando roda 23 grupos de cenários em banco isolado (PGlite em memória). Não toca o banco real.
+O comando roda 26 grupos de cenários em banco isolado (PGlite em memória). Não toca o banco real. Os grupos 24 a 26 cobrem o perfil Desenvolvedor, o modo consulta do Técnico da T.I. e a separação por grupos.
 
 ```powershell
 npm run stock:test:v2
@@ -256,12 +304,12 @@ git checkout <commit-anterior>
 npm run build
 ```
 
-Depois, com autorização, `pm2 restart sistech`.
+Depois, com autorização, `pm2 restart sic`.
 
 **Rollback completo do banco** — destrutivo: descarta tudo o que foi registrado após o backup. Faça somente com autorização e após um backup do estado atual:
 
 ```powershell
-pm2 stop sistech
+pm2 stop sic
 ```
 
 ```powershell
@@ -269,7 +317,7 @@ pm2 stop sistech
 ```
 
 ```powershell
-pm2 start sistech
+pm2 start sic
 ```
 
 Os arquivos `.dump` ficam em `backups\` e são ignorados pelo Git (`.gitignore`). Copie-os para um local seguro fora do servidor.
@@ -280,7 +328,15 @@ Os arquivos `.dump` ficam em `backups\` e são ignorados pelo Git (`.gitignore`)
 
 - **Build:** `tsc` do servidor e `tsc -b && vite build` do cliente concluídos sem erros.
 - **Testes:**
-  - `npm run dev:test`: 23 grupos aprovados (o 23º cobre os convites de reunião) (permissões, concorrência de protocolo e de “assumir”, fluxo de etapas, tempos, tarefas, reuniões, anexos, prioridade, relatórios, notificações, integração de chamados e preservação do Atendimento).
+  - `npm run dev:test`: 26 grupos aprovados. Cobrem permissões, concorrência de protocolo e de “assumir”, fluxo de etapas, tempos, tarefas, reuniões, anexos, prioridade, relatórios, notificações, integração de chamados e preservação do Atendimento. O 23º cobre os convites de reunião; do 24º ao 26º, os perfis e o modo consulta.
+  - **v3 no banco real, em transação desfeita (ROLLBACK): 33 verificações aprovadas.**
+    - Migration reaplicada sem duplicar.
+    - Estefanio identificado de forma única e alterado pela API de usuários, com login, senha, e-mail, setor e grupos preservados e a alteração auditada.
+    - Estefanio aparece entre os elegíveis, cadastra e encaminha projeto, mas não aprova nem reprova (403). A fila de chamados, os atendimentos e o painel técnico continuam respondendo 200.
+    - Gestor de T.I. aprova.
+    - Técnico da T.I. fica em modo consulta, com edição bloqueada.
+    - Técnicos de Marketing e Manutenção ficam sem acesso.
+    - Gestor não concede o perfil Master.
   - Regressão do Estoque: 28 + 14 cenários aprovados.
 - **Migração no banco local:** contagens idênticas antes e depois. Uma segunda execução não duplicou nada. O chamado original continuou com status `aberto`.
 - **Smoke test da API** em porta separada:

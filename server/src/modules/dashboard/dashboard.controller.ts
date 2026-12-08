@@ -52,7 +52,7 @@ export async function getDashboardOverview(req: AuthRequest, res: Response) {
       catWhereClause += ` AND cat.grupo_atendimento_id = ANY($${params.length}::uuid[])`;
       techWhereClause += ` AND EXISTS (SELECT 1 FROM usuarios_equipes ue WHERE ue.usuario_id = u.id AND ue.equipe_id = ANY($${params.length}::uuid[]) AND ue.ativo = true)`;
     } else {
-      techWhereClause += ` AND (u.pode_atender = true OR p.codigo IN ('tecnico', 'gestor', 'master'))`;
+      techWhereClause += ` AND (u.pode_atender = true OR p.codigo IN ('tecnico', 'desenvolvedor', 'gestor', 'master'))`;
     }
 
     // 1. Contagens de chamados por status

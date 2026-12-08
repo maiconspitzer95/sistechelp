@@ -492,9 +492,10 @@ CREATE TABLE IF NOT EXISTS dev_reuniao_respostas (
 CREATE INDEX IF NOT EXISTS dev_reuniao_resp_reuniao ON dev_reuniao_respostas(reuniao_id, usuario_id, created_at);
 
 -- Nova permissão: consultar somente as reuniões para as quais o usuário foi convidado
+-- (a lista já inclui 'consultar' da v3, para que reexecuções do arquivo completo continuem válidas)
 ALTER TABLE dev_permissoes DROP CONSTRAINT IF EXISTS dev_permissoes_permissao_check;
 ALTER TABLE dev_permissoes ADD CONSTRAINT dev_permissoes_permissao_check CHECK (permissao IN (
-  'visualizar','cadastrar','assumir','gerenciar','participar','ver_equipe','atribuir','aprovar','priorizar','catalogo',
+  'visualizar','consultar','cadastrar','assumir','gerenciar','participar','ver_equipe','atribuir','aprovar','priorizar','catalogo',
   'indicadores','exportar','configurar','reunioes_convidado'));
 
 -- Concedida inicialmente a todos os perfis (uma única vez; o Master pode revogar na matriz de permissões)
@@ -504,3 +505,66 @@ WHERE NOT EXISTS (SELECT 1 FROM sic_migracoes WHERE nome = 'desenvolvimento_v2_r
 ON CONFLICT DO NOTHING;
 
 INSERT INTO sic_migracoes (nome) VALUES ('desenvolvimento_v2_reunioes') ON CONFLICT DO NOTHING;
+
+-- =============================================================================
+-- v3 — Perfil Desenvolvedor, modo consulta e elegibilidade de participantes
+-- Incremental e idempotente. Nenhum usuário, projeto ou histórico é alterado aqui.
+-- =============================================================================
+
+-- Novo perfil: mesmas permissões do SIC do Técnico de Suporte (atendimento de chamados);
+-- as permissões do Desenvolvimento são concedidas abaixo via dev_permissoes.
+INSERT INTO perfis (codigo, nome, descricao, permissoes)
+SELECT 'desenvolvedor', 'Desenvolvedor',
+       'Técnico de Suporte com permissões operacionais do módulo de Desenvolvimento (sem aprovação de projetos)',
+       COALESCE((SELECT permissoes FROM perfis WHERE codigo = 'tecnico'),
+                '["tickets:view","tickets:handle","chat:reply","chat:internal_notes"]'::jsonb)
+ON CONFLICT (codigo) DO NOTHING;
+
+-- Nova permissão "consultar": acompanhar todos os projetos somente para leitura
+ALTER TABLE dev_permissoes DROP CONSTRAINT IF EXISTS dev_permissoes_permissao_check;
+ALTER TABLE dev_permissoes ADD CONSTRAINT dev_permissoes_permissao_check CHECK (permissao IN (
+  'visualizar','consultar','cadastrar','assumir','gerenciar','participar','ver_equipe','atribuir','aprovar','priorizar','catalogo',
+  'indicadores','exportar','configurar','reunioes_convidado'));
+
+-- Elegíveis como responsável / desenvolvedor participante: carregados dinamicamente pelas permissões atuais
+-- (Master, Gestor de T.I. autorizado e quem possui permissão operacional — perfil Desenvolvedor ou concessão do Master).
+CREATE OR REPLACE FUNCTION dev_elegivel_desenvolvedor(p_usuario uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT dev_tem_permissao(p_usuario, 'visualizar')
+     AND (dev_tem_permissao(p_usuario, 'gerenciar') OR dev_tem_permissao(p_usuario, 'participar'));
+$$;
+
+-- Ajuste único da matriz (o Master pode alterar depois em Configurações do Desenvolvimento):
+--  * Perfil Desenvolvedor: permissões operacionais, sem aprovar/atribuir/priorizar/configurar.
+--  * Grupo T.I.: passa a ter somente consulta (Técnico de Suporte = modo visualização).
+--    As concessões operacionais anteriores do grupo são registradas na auditoria antes da remoção.
+DO $$
+DECLARE v_removidas jsonb;
+BEGIN
+  IF EXISTS (SELECT 1 FROM sic_migracoes WHERE nome = 'desenvolvimento_v3_perfis') THEN RETURN; END IF;
+
+  INSERT INTO dev_permissoes (perfil_id, permissao)
+  SELECT pf.id, p FROM perfis pf
+  CROSS JOIN unnest(ARRAY['visualizar','cadastrar','assumir','gerenciar','participar','reunioes_convidado']) p
+  WHERE pf.codigo = 'desenvolvedor'
+  ON CONFLICT DO NOTHING;
+
+  INSERT INTO dev_permissoes (grupo_id, permissao)
+  SELECT e.id, p FROM equipes_atendimento e CROSS JOIN unnest(ARRAY['visualizar','consultar']) p
+  WHERE e.slug = 'ti'
+  ON CONFLICT DO NOTHING;
+
+  SELECT jsonb_agg(jsonb_build_object('grupo', e.slug, 'permissao', dp.permissao)) INTO v_removidas
+  FROM dev_permissoes dp JOIN equipes_atendimento e ON e.id = dp.grupo_id
+  WHERE e.slug = 'ti' AND dp.permissao IN ('cadastrar','assumir','gerenciar','participar');
+
+  IF v_removidas IS NOT NULL THEN
+    INSERT INTO auditoria (usuario_id, acao, entidade, dados_anteriores, dados_novos)
+    VALUES (NULL, 'dev_permissoes_migracao_v3', 'dev_permissoes', v_removidas,
+            '{"grupo":"ti","permissoes":["visualizar","consultar"],"motivo":"Técnico de Suporte da T.I. com acesso somente de consulta; operações pelo perfil Desenvolvedor"}'::jsonb);
+    DELETE FROM dev_permissoes dp USING equipes_atendimento e
+    WHERE e.id = dp.grupo_id AND e.slug = 'ti' AND dp.permissao IN ('cadastrar','assumir','gerenciar','participar');
+  END IF;
+
+  INSERT INTO sic_migracoes (nome) VALUES ('desenvolvimento_v3_perfis');
+END $$;

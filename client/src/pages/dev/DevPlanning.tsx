@@ -3,7 +3,7 @@ import { useNavigate, Navigate } from 'react-router-dom';
 import { Columns3, CalendarDays, Plus, ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import {
   dev, ETAPAS, fmtDate, today, etapaIdx, useDevMeta, PageHead, Loading, Denied, ErrorBox,
-  PriorityBadge, StageBadge, Progress, Modal, TransitionModal, TransitionRequest, needsJustification,
+  PriorityBadge, StageBadge, Progress, Modal, TransitionModal, TransitionRequest, needsJustification, isConsultaOnly,
 } from './devShared';
 import { ProjectFilters, toQuery } from './DevLists';
 import { MeetingForm } from './DevProjectPage';
@@ -95,7 +95,8 @@ export const DevAgendaPage: React.FC = () => {
   const load = useCallback(() => { dev.get(`/meetings?de=${iso(range[0])}&ate=${iso(range[1])}`).then((r) => setRows(r.meetings)).catch((e) => setError(e.message)); }, [range]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { dev.get('/projects?abertos=true').then((r) => setProjects(r.projects)).catch(() => undefined); }, []);
-  if (meta && !meta.permissions.visualizar) return <Navigate to="/reunioes" replace />;
+  // Sem acesso ao módulo ou em modo visualização: somente as reuniões para as quais foi convidado
+  if (meta && (!meta.permissions.visualizar || isConsultaOnly(meta.permissions))) return <Navigate to="/reunioes" replace />;
   const shift = (n: number) => { const d = new Date(ref); if (view === 'semana') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n); setRef(d); };
   const days: Date[] = [];
   for (let d = new Date(range[0]); d <= range[1]; d.setDate(d.getDate() + 1)) days.push(new Date(d));

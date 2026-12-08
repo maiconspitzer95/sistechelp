@@ -74,7 +74,7 @@ export const TicketDetailPage: React.FC = () => {
   };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const isStaff = user?.pode_atender || ['master', 'gestor', 'tecnico'].includes(user?.perfil_codigo || '');
+  const isStaff = user?.pode_atender || ['master', 'gestor', 'tecnico', 'desenvolvedor'].includes(user?.perfil_codigo || '');
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -367,7 +367,7 @@ export const TicketDetailPage: React.FC = () => {
           <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/40">
             {messages.map((m) => {
               const isMe = m.autor_id === user?.id;
-              const isTech = ['tecnico', 'gestor', 'master'].includes(m.autor_perfil_codigo);
+              const isTech = ['tecnico', 'desenvolvedor', 'gestor', 'master'].includes(m.autor_perfil_codigo);
 
               // Mensagem de sistema / status
               if (m.tipo === 'sistema' || m.tipo === 'status_mudanca') {

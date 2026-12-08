@@ -51,8 +51,20 @@ const { env } = require('../server/dist/config/env.js');
     const sql = fs.readFileSync(path.join(__dirname, '../server/src/database/desenvolvimento.sql'), 'utf8');
     await db.exec(sql); await db.exec(sql);
     assert.equal((await raw("SELECT count(*)::int n FROM dev_opcoes WHERE grupo='origem'")).rows[0].n, 6);
-    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes WHERE permissao <> 'reunioes_convidado'")).rows[0].n, 5);
-    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes WHERE permissao = 'reunioes_convidado'")).rows[0].n, 4, 'v2: um perfil = uma concessão, sem duplicar');
+    // v3: grupo T.I. = visualizar + consultar; perfil Desenvolvedor = 5 operacionais (+ reunioes_convidado)
+    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes WHERE permissao <> 'reunioes_convidado'")).rows[0].n, 7);
+    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes WHERE permissao = 'reunioes_convidado'")).rows[0].n, 5, 'v2/v3: um perfil = uma concessão, sem duplicar');
+    assert.deepEqual((await raw("SELECT permissao FROM dev_permissoes dp JOIN equipes_atendimento e ON e.id=dp.grupo_id ORDER BY 1")).rows.map((r) => r.permissao), ['consultar', 'visualizar']);
+    assert.equal((await raw("SELECT count(*)::int n FROM perfis WHERE codigo='desenvolvedor'")).rows[0].n, 1);
+    assert.equal((await raw("SELECT count(*)::int n FROM auditoria WHERE acao='dev_permissoes_migracao_v3'")).rows[0].n, 1, 'remoção das concessões auditada uma única vez');
+    // Perfil Desenvolvedor aplicado ao cadastro existente (como no ajuste do usuário real), sem recriar o usuário
+    const devProfile = (await raw("SELECT id FROM perfis WHERE codigo='desenvolvedor'")).rows[0].id;
+    await raw('UPDATE usuarios SET perfil_id=$1 WHERE id = ANY($2::uuid[])', [devProfile, [u.dev1, u.dev2]]);
+    u.tecti = await user('tecti', 'tecnico', ti); // Técnico de Suporte do grupo T.I.
+    await raw('INSERT INTO usuarios_equipes(usuario_id,equipe_id) VALUES($1,$2)', [u.tecti, group]);
+    const mkt = (await raw("INSERT INTO equipes_atendimento(nome,slug,setor_id) VALUES('Marketing','marketing',$1) RETURNING id", [fin])).rows[0].id;
+    u.tecmkt = await user('tecmkt', 'tecnico', fin);
+    await raw('INSERT INTO usuarios_equipes(usuario_id,equipe_id) VALUES($1,$2)', [u.tecmkt, mkt]);
     assert.equal((await raw("SELECT count(*)::int n FROM dev_sistemas")).rows[0].n, 0, 'nenhum sistema fictício');
     pass('migration idempotente, sem dados fictícios');
 
@@ -342,6 +354,73 @@ const { env } = require('../server/dist/config/env.js');
     assert.equal((await call(u.master, 'PUT', `/config/options/${opt.id}`, { nome: opt.nome, ativo: false })).status, 200);
     assert.equal((await raw("SELECT count(*)::int n FROM dev_projetos WHERE origem='iniciativa_ti'")).rows[0].n > 0, true, 'vínculos preservados');
     pass('configurações do Master: permissões por usuário e desativação de opções sem exclusão');
+
+    // Perfil Desenvolvedor, modo consulta do Técnico de T.I. e separação por grupos
+    const pdev = await call(u.dev1, 'GET', '/permissions');
+    for (const k of ['visualizar', 'cadastrar', 'assumir', 'gerenciar', 'participar']) assert.equal(pdev.permissions[k], true, `desenvolvedor: ${k}`);
+    for (const k of ['aprovar', 'atribuir', 'priorizar', 'configurar']) assert.equal(pdev.permissions[k], false, `desenvolvedor sem ${k}`);
+    const elig = (await call(u.dev1, 'GET', '/meta')).eligible.map((e) => e.id);
+    for (const x of [u.master, u.gestor, u.dev1, u.dev2]) assert.ok(elig.includes(x), 'elegível como desenvolvedor participante');
+    for (const x of [u.tecti, u.tecmkt, u.tech3, u.colab]) assert.ok(!elig.includes(x), 'não elegível');
+    const dp = await call(u.dev1, 'POST', '/projects', { titulo: 'Fluxo de aprovação', origem: 'demanda_reuniao', tipo: 'novo_software', etapa: 'analise_inicial', responsavel_id: u.dev1 });
+    assert.equal(dp.status, 201);
+    const dpid = dp.project.id;
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/team`, { usuario_id: u.dev2, papel: 'desenvolvedor' })).status, 200, 'desenvolvedor adiciona participante');
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/team`, { usuario_id: u.tecti, papel: 'desenvolvedor' })).status, 400, 'técnico não é desenvolvedor participante');
+    const dmt = await call(u.dev1, 'POST', `/projects/${dpid}/meetings`, { titulo: 'Alinhamento', data: '2031-03-10', hora: '09:00', participantes: [u.tecti, u.colab] });
+    assert.equal(dmt.status, 201, 'desenvolvedor agenda reunião');
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/transition`, { acao: 'mover', etapa: 'aguardando_aprovacao' })).status, 200, 'encaminha para aprovação');
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/transition`, { acao: 'aprovar' })).status, 403, 'desenvolvedor não aprova via API');
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/transition`, { acao: 'reprovar', justificativa: 'x' })).status, 403, 'desenvolvedor não reprova via API');
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/transition`, { acao: 'mover', etapa: 'em_desenvolvimento' })).status, 403, 'não pula a aprovação');
+    assert.equal((await call(u.dev1, 'PUT', '/config/permissions', { grants: [] })).status, 403, 'desenvolvedor não altera permissões');
+    assert.equal((await call(u.gestor, 'POST', `/projects/${dpid}/transition`, { acao: 'aprovar' })).status, 200, 'gestor de T.I. aprova');
+    const dp2 = await call(u.dev1, 'POST', '/projects', { titulo: 'Para reprovar', origem: 'demanda_reuniao', tipo: 'novo_software', etapa: 'analise_inicial', responsavel_id: u.dev1 });
+    assert.equal((await call(u.master, 'POST', `/projects/${dp2.project.id}/transition`, { acao: 'reprovar', justificativa: 'Fora do escopo' })).status, 200, 'master reprova');
+    const dp3 = await call(u.gestor, 'POST', '/projects', { titulo: 'Fila livre', origem: 'demanda_reuniao', tipo: 'novo_software', etapa: 'analise_inicial' });
+    assert.equal((await call(u.dev1, 'PUT', `/projects/${dpid}`, { titulo: 'Fluxo de aprovação', origem: 'demanda_reuniao', tipo: 'novo_software', observacoes_internas: 'Dados internos' })).status, 200, 'desenvolvedor atualiza o próprio projeto');
+    const fdi = new FormData(); fdi.append('anexos', new Blob(['%PDF-1.4 interno']), 'interno.pdf'); fdi.append('dados', JSON.stringify({ categoria: 'documentos', interno: true }));
+    const fdp = new FormData(); fdp.append('anexos', new Blob(['%PDF-1.4 publico']), 'publico.pdf'); fdp.append('dados', JSON.stringify({ categoria: 'documentos', interno: false }));
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/attachments`, fdi)).status, 201);
+    assert.equal((await call(u.dev1, 'POST', `/projects/${dpid}/attachments`, fdp)).status, 201);
+    pass('perfil Desenvolvedor: cadastra, atualiza, agenda e encaminha, mas não aprova/reprova nem altera permissões');
+
+    const pt = await call(u.tecti, 'GET', '/permissions');
+    assert.equal(pt.permissions.visualizar, true); assert.equal(pt.permissions.consultar, true);
+    for (const k of ['cadastrar', 'assumir', 'gerenciar', 'participar', 'aprovar', 'atribuir']) assert.equal(pt.permissions[k], false, `técnico de T.I. sem ${k}`);
+    assert.equal((await call(u.tecti, 'GET', '/projects')).projects.length, (await raw('SELECT count(*)::int n FROM dev_projetos')).rows[0].n, 'consulta todos os projetos');
+    const vp = await call(u.tecti, 'GET', `/projects/${dpid}`);
+    assert.equal(vp.status, 200); assert.equal(vp.access.readOnly, true); assert.equal(vp.access.canEdit, false); assert.equal(vp.access.canContribute, false);
+    assert.equal('observacoes_internas' in vp.project, false, 'sem observações internas'); assert.equal(vp.minutos, null);
+    assert.ok(vp.project.responsavel_nome && vp.project.etapa && 'progresso' in vp.project && 'previsao_entrega' in vp.project);
+    for (const sub of ['requirements', 'messages', 'meetings', 'deliveries']) assert.equal((await call(u.tecti, 'GET', `/projects/${dpid}/${sub}`)).status, 403, `consulta não abre ${sub}`);
+    assert.equal((await call(u.tecti, 'GET', `/projects/${dpid}/tasks`)).status, 200);
+    const vh = await call(u.tecti, 'GET', `/projects/${dpid}/history`);
+    assert.ok(vh.history.length > 0 && vh.history.every((h) => !('dados' in h) && !['edicao', 'documento', 'reuniao', 'requisito'].includes(h.tipo)), 'histórico de consulta');
+    const va = await call(u.tecti, 'GET', `/projects/${dpid}/attachments`);
+    assert.deepEqual(va.attachments.map((x) => x.nome_original), ['publico.pdf'], 'somente documentos não internos');
+    const intId = (await raw("SELECT id FROM dev_anexos WHERE projeto_id=$1 AND interno", [dpid])).rows[0].id;
+    assert.equal((await call(u.tecti, 'GET', `/attachments/${intId}/download`)).status, 403);
+    const writes = [
+      ['POST', '/projects', { titulo: 'X', origem: 'demanda_reuniao', tipo: 'novo_software' }], ['PUT', `/projects/${dpid}`, { titulo: 'Alterado', origem: 'demanda_reuniao', tipo: 'novo_software' }],
+      ['POST', `/projects/${dp3.project.id}/assume`], ['POST', `/projects/${dpid}/team`, { usuario_id: u.colab, papel: 'representante' }],
+      ['POST', `/projects/${dpid}/transition`, { acao: 'mover', etapa: 'em_desenvolvimento' }], ['POST', `/projects/${dpid}/transition`, { acao: 'reprovar', justificativa: 'x' }],
+      ['POST', `/projects/${dpid}/meetings`, { titulo: 'X', data: '2031-01-01' }], ['POST', `/projects/${dpid}/tasks`, { titulo: 'X' }],
+      ['POST', `/projects/${dpid}/assign`, { responsavel_id: u.dev2, motivo: 'x' }], ['DELETE', `/projects/${dpid}/attachments/${intId}`],
+    ];
+    for (const [m, url, body] of writes) assert.equal((await call(u.tecti, m, url, body)).status, 403, `técnico de T.I. bloqueado: ${m} ${url}`);
+    assert.equal((await raw('SELECT titulo FROM dev_projetos WHERE id=$1', [dpid])).rows[0].titulo, 'Fluxo de aprovação', 'nada alterado');
+    const ag = await call(u.tecti, 'GET', '/meetings');
+    assert.ok(ag.meetings.length === 1 && ag.meetings[0].id === dmt.meeting.id, 'agenda: somente reuniões em que foi convidado');
+    assert.equal((await call(u.tecti, 'POST', `/invites/${dmt.meeting.id}/response`, { resposta: 'confirmado' })).status, 200, 'técnico confirma presença normalmente');
+    pass('Técnico de Suporte da T.I.: modo visualização, sem dados internos e sem alterações via API; confirma presença');
+
+    assert.equal((await call(u.tecmkt, 'GET', '/projects')).status, 403, 'técnico de outro grupo sem acesso automático');
+    assert.equal((await call(u.tecmkt, 'GET', '/permissions')).permissions.visualizar, false);
+    assert.equal((await call(u.colab, 'GET', `/projects/${dpid}`)).status, 403, 'colaborador sem área interna');
+    assert.equal((await call(u.colab, 'GET', '/requests/mine')).status, 200, 'colaborador vê as próprias solicitações');
+    assert.equal((await call(u.colab, 'GET', `/invites/${dmt.meeting.id}`)).status, 200, 'colaborador vê a reunião em que foi convidado');
+    pass('separação por grupos: outros grupos sem acesso; colaborador só solicitações e convites');
 
     assert.deepEqual(await snapshot(), before, 'chamados, mensagens e históricos de atendimento inalterados');
     pass('módulo de Atendimento preservado (chamados inalterados)');

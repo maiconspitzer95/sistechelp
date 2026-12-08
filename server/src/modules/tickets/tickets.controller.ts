@@ -14,7 +14,7 @@ function canAccessStaffQueue(user: { perfil_codigo: string; pode_atender: boolea
   return (
     user.perfil_codigo === 'master' ||
     Boolean(user.pode_atender) ||
-    ['tecnico', 'gestor'].includes(user.perfil_codigo)
+    ['tecnico', 'desenvolvedor', 'gestor'].includes(user.perfil_codigo)
   );
 }
 
@@ -117,7 +117,7 @@ export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
     const user = req.user!;
     const { aba = 'atuais', status, search, categoria_id, prioridade, page = '1', limit = '15', sort = 'prioridade' } = req.query;
 
-    if (!user.pode_atender && !['master', 'gestor', 'tecnico'].includes(user.perfil_codigo)) {
+    if (!user.pode_atender && !['master', 'gestor', 'tecnico', 'desenvolvedor'].includes(user.perfil_codigo)) {
       return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
     }
 
@@ -898,7 +898,7 @@ export async function assignTicket(req: AuthRequest, res: Response) {
     const { tecnico_id, motivo } = req.body;
     const user = req.user!;
 
-    if (!user.pode_atender && !['master', 'gestor', 'tecnico'].includes(user.perfil_codigo)) {
+    if (!user.pode_atender && !['master', 'gestor', 'tecnico', 'desenvolvedor'].includes(user.perfil_codigo)) {
       return res.status(403).json({ error: 'Você não tem permissão para assumir ou transferir chamados' });
     }
 
@@ -1008,7 +1008,7 @@ export async function assignTicket(req: AuthRequest, res: Response) {
       }
       const targetTec = targetRes.rows[0];
 
-      if (!targetTec.pode_atender && !['master', 'gestor', 'tecnico'].includes(targetTec.perfil_codigo)) {
+      if (!targetTec.pode_atender && !['master', 'gestor', 'tecnico', 'desenvolvedor'].includes(targetTec.perfil_codigo)) {
         return res.status(400).json({ error: 'O usuário de destino não possui permissão de atendimento' });
       }
 

@@ -16,7 +16,7 @@ export async function listMessages(req: AuthRequest, res: Response) {
     }
     const ticket = ticketRes.rows[0];
 
-    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'gestor'].includes(user.perfil_codigo);
+    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'desenvolvedor', 'gestor'].includes(user.perfil_codigo);
 
     // Regra 1: Colaborador comum só pode ver mensagens dos seus próprios chamados
     if (!isStaff && ticket.solicitante_id !== user.id) {
@@ -92,7 +92,7 @@ export async function sendMessage(req: AuthRequest, res: Response) {
     }
     const ticket = ticketRes.rows[0];
 
-    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'gestor'].includes(user.perfil_codigo);
+    const isStaff = user.perfil_codigo === 'master' || Boolean(user.pode_atender) || ['tecnico', 'desenvolvedor', 'gestor'].includes(user.perfil_codigo);
 
     // Validação de acesso por grupo
     if (!isStaff && ticket.solicitante_id !== user.id) {

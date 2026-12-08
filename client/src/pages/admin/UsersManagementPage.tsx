@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { useAuth } from '../../contexts/AuthContext';
 import { User, Sector } from '../../types';
 import {
   Users,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 
 export const UsersManagementPage: React.FC = () => {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
@@ -387,6 +389,8 @@ export const UsersManagementPage: React.FC = () => {
                             ? 'bg-amber-100 text-amber-800'
                             : u.perfil_codigo === 'tecnico'
                             ? 'bg-blue-100 text-blue-800'
+                            : u.perfil_codigo === 'desenvolvedor'
+                            ? 'bg-cyan-100 text-cyan-800'
                             : 'bg-slate-100 text-slate-700'
                         }`}
                       >
@@ -406,7 +410,7 @@ export const UsersManagementPage: React.FC = () => {
                         </div>
                       )}
                       {u.perfil_codigo !== 'master' &&
-                        (u.pode_atender || ['tecnico', 'gestor'].includes(u.perfil_codigo)) &&
+                        (u.pode_atender || ['tecnico', 'desenvolvedor', 'gestor'].includes(u.perfil_codigo)) &&
                         (!Array.isArray(u.equipes) || u.equipes.length === 0 || !u.pode_atender) && (
                           <div className="text-[10px] font-semibold text-rose-600 mt-1">
                             {!Array.isArray(u.equipes) || u.equipes.length === 0
@@ -593,7 +597,10 @@ export const UsersManagementPage: React.FC = () => {
                     required
                     className="w-full border rounded-xl p-2 text-xs bg-white"
                   >
-                    {profiles.map((p) => (
+                    {profiles
+                      // O perfil Administrador Master só pode ser concedido pelo próprio Master (validado também no servidor)
+                      .filter((p) => p.codigo !== 'master' || currentUser?.perfil_codigo === 'master' || p.id === formData.perfil_id)
+                      .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.nome}
                       </option>

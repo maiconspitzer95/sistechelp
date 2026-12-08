@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { X, Loader2, ShieldAlert } from 'lucide-react';
+import { X, Loader2, ShieldAlert, Eye } from 'lucide-react';
 import { apiRequest } from '../../services/api';
+import { isConsultaOnly } from './useDevAccess';
+export { isConsultaOnly };
 import './dev.css';
 
 // -----------------------------------------------------------------------------
@@ -79,8 +81,8 @@ export interface DevMeta {
   options: { grupo: string; codigo: string; nome: string; ativo: boolean }[];
   sectors: { id: string; nome: string }[];
   systems: { id: string; nome: string; sigla?: string; situacao: string }[];
-  users: { id: string; nome: string; setor?: string }[];
-  eligible: { id: string; nome: string }[];
+  users: { id: string; nome: string; login?: string; setor?: string }[];
+  eligible: { id: string; nome: string; login?: string; perfil?: string }[];
   matrix: any;
 }
 let metaCache: { at: number; data: DevMeta } | null = null;
@@ -102,10 +104,13 @@ export function useDevMeta() {
 // Componentes visuais
 // -----------------------------------------------------------------------------
 export const PageHead: React.FC<{ icon: React.ReactNode; title: string; subtitle?: string; children?: React.ReactNode }> = ({ icon, title, subtitle, children }) => (
-  <div className="dev-head">
-    <div><h1>{icon}{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
-    {children && <div className="dev-actions">{children}</div>}
-  </div>
+  <>
+    <div className="dev-head">
+      <div><h1>{icon}{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
+      {children && <div className="dev-actions">{children}</div>}
+    </div>
+    <ConsultaBanner />
+  </>
 );
 export const Loading = () => <div className="dev-empty"><Loader2 className="inline w-5 h-5 animate-spin mr-2" />Carregando…</div>;
 export const Denied: React.FC<{ message?: string }> = ({ message }) => (
@@ -162,15 +167,33 @@ export const Bars: React.FC<{ title: string; rows: { nome: string; quantidade?: 
   );
 };
 
-export const UserSelect: React.FC<{ value: string; onChange: (v: string) => void; users: { id: string; nome: string }[]; placeholder?: string; required?: boolean; label?: string }> =
-  ({ value, onChange, users, placeholder = 'Selecione', required, label }) => (
-    <label>{label}
-      <select value={value || ''} required={required} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{placeholder}</option>
-        {users.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
-      </select>
-    </label>
+type PickUser = { id: string; nome: string; login?: string; perfil?: string };
+export const UserSelect: React.FC<{ value: string; onChange: (v: string) => void; users: PickUser[]; placeholder?: string; required?: boolean; label?: string; searchable?: boolean }> =
+  ({ value, onChange, users, placeholder = 'Selecione', required, label, searchable }) => {
+    const [q, setQ] = useState('');
+    const norm = (t?: string) => (t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const term = norm(q.trim());
+    const shown = term ? users.filter((u) => u.id === value || norm(u.nome).includes(term) || norm(u.login).includes(term)) : users;
+    return (
+      <label>{label}
+        {searchable && <input placeholder="Pesquisar por nome ou login…" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Pesquisar ${label || 'usuário'}`} />}
+        <select value={value || ''} required={required} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{searchable && term ? `${shown.length} resultado(s)` : placeholder}</option>
+          {shown.map((u) => <option key={u.id} value={u.id}>{u.nome}{u.login ? ` (${u.login})` : ''}{u.perfil ? ` — ${u.perfil}` : ''}</option>)}
+        </select>
+      </label>
+    );
+  };
+
+export const ConsultaBanner: React.FC = () => {
+  const { meta } = useDevMeta();
+  if (!isConsultaOnly(meta?.permissions)) return null;
+  return (
+    <div className="dev-hint" role="note" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 12px', padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(148,163,184,.35)', background: 'rgba(148,163,184,.08)' }}>
+      <Eye className="w-3.5 h-3.5" /> <span><b>Modo de visualização</b> — Você possui acesso somente para acompanhar o andamento dos projetos.</span>
+    </div>
   );
+};
 
 /** Seleção múltipla com busca (participantes, setores). */
 export const MultiPick: React.FC<{ label: string; items: { id: string; nome: string }[]; value: string[]; onChange: (v: string[]) => void; hint?: string }> = ({ label, items, value, onChange, hint }) => {
@@ -254,7 +277,7 @@ export const AssignModal: React.FC<{ project: any; eligible: { id: string; nome:
         try { await dev.post(`/projects/${project.id}/assign`, { responsavel_id: user, motivo, versao: project.versao }); onDone(); } catch (err: any) { setError(err.message); } finally { setBusy(false); }
       }}>
         <p className="dev-muted"><b>{project.protocolo}</b> — {project.titulo}{transfer && <> · responsável atual: <b>{project.responsavel_nome}</b></>}</p>
-        <UserSelect label="Novo responsável principal" required value={user} onChange={setUser} users={eligible.filter((u) => u.id !== project.responsavel_id)} />
+        <UserSelect label="Novo responsável principal" required searchable value={user} onChange={setUser} users={eligible.filter((u) => u.id !== project.responsavel_id)} />
         <label>{transfer ? 'Motivo da transferência (obrigatório)' : 'Observação'}<textarea required={transfer} value={motivo} onChange={(e) => setMotivo(e.target.value)} /></label>
         <ErrorBox error={error} />
         <div className="dev-actions"><button className="dev-btn" disabled={busy}>Confirmar</button><button type="button" className="dev-btn sec" onClick={onClose}>Cancelar</button></div>
@@ -274,8 +297,8 @@ export const AddMemberModal: React.FC<{ project: any; users: { id: string; nome:
         try { await dev.post(`/projects/${project.id}/team`, { usuario_id: user, papel }); onDone(); } catch (err: any) { setError(err.message); }
       }}>
         <label>Papel<select value={papel} onChange={(e) => { setPapel(e.target.value); setUser(''); }}>{Object.entries(PAPEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <UserSelect label="Usuário" required value={user} onChange={setUser} users={papel === 'desenvolvedor' ? eligible : users} />
-        {papel === 'desenvolvedor' && <p className="dev-hint">Somente profissionais da equipe de desenvolvimento autorizada.</p>}
+        <UserSelect key={papel} label="Usuário" required searchable value={user} onChange={setUser} users={papel === 'desenvolvedor' ? eligible.filter((u) => u.id !== project.responsavel_id) : users} />
+        {papel === 'desenvolvedor' && <p className="dev-hint">Administradores Master, Gestores de T.I. autorizados e usuários com perfil Desenvolvedor autorizados no módulo.{!eligible.length && ' Nenhum usuário elegível encontrado.'}</p>}
         <ErrorBox error={error} />
         <div className="dev-actions"><button className="dev-btn">Adicionar</button><button type="button" className="dev-btn sec" onClick={onClose}>Cancelar</button></div>
       </form>
