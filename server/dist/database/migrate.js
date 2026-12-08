@@ -1,7 +1,23 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.runMigrations = runMigrations;
+exports.getMigrationStatus = getMigrationStatus;
+const fs_1 = __importDefault(require("fs"));
+const path_1 = __importDefault(require("path"));
 const database_js_1 = require("../config/database.js");
+const sla_service_js_1 = require("../modules/tickets/sla.service.js");
+function resolveSqlPath(fileName) {
+    const sameDir = path_1.default.resolve(__dirname, fileName);
+    if (fs_1.default.existsSync(sameDir))
+        return sameDir;
+    const srcDir = path_1.default.resolve(__dirname, '../../src/database', fileName);
+    if (fs_1.default.existsSync(srcDir))
+        return srcDir;
+    throw new Error(`Arquivo SQL de migration não encontrado: ${fileName}`);
+}
 async function runMigrations() {
     const client = await database_js_1.pool.connect();
     try {
@@ -353,6 +369,67 @@ async function runMigrations() {
         await client.query(`
       CREATE SEQUENCE IF NOT EXISTS seq_chamados_protocolo START 1000;
     `);
+        // Controle de migrations executadas
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        executed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+      );
+    `);
+        await client.query(`INSERT INTO schema_migrations (id) VALUES ('core_schema') ON CONFLICT (id) DO NOTHING;`);
+        // Detecta e registra migrations de estoque já aplicadas anteriormente
+        const hasStockV1 = Boolean((await client.query("SELECT to_regclass('estoque_materiais') AS t")).rows[0]?.t);
+        if (hasStockV1) {
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('stock_v1') ON CONFLICT (id) DO NOTHING;`);
+        }
+        const hasStockV2 = (await client.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='estoque_materiais' AND column_name='unidade') AS ok")).rows[0]?.ok;
+        if (hasStockV2) {
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('stock_v2') ON CONFLICT (id) DO NOTHING;`);
+        }
+        const hasStockV3 = (await client.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='estoque_materiais' AND column_name='aceita_pedido') AS ok")).rows[0]?.ok;
+        if (hasStockV3) {
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('stock_v3') ON CONFLICT (id) DO NOTHING;`);
+        }
+        // Aplica migrations de estoque pendentes quando a equipe TI existir
+        const hasTiGroup = Boolean((await client.query("SELECT 1 FROM equipes_atendimento WHERE slug='ti' AND ativo LIMIT 1")).rowCount);
+        const appliedRows = await client.query('SELECT id FROM schema_migrations');
+        const applied = new Set(appliedRows.rows.map((r) => r.id));
+        if (!applied.has('stock_v1') && hasTiGroup && !hasStockV1) {
+            await client.query(fs_1.default.readFileSync(resolveSqlPath('estoque.sql'), 'utf8'));
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('stock_v1') ON CONFLICT (id) DO NOTHING;`);
+            applied.add('stock_v1');
+            console.log('✅ Migration stock_v1 aplicada.');
+        }
+        const stockReady = hasStockV1 || applied.has('stock_v1');
+        if (stockReady && !applied.has('stock_v2') && !hasStockV2) {
+            await client.query(fs_1.default.readFileSync(resolveSqlPath('estoque-v2.sql'), 'utf8'));
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('stock_v2') ON CONFLICT (id) DO NOTHING;`);
+            applied.add('stock_v2');
+            console.log('✅ Migration stock_v2 aplicada.');
+        }
+        if (stockReady && !applied.has('stock_v3') && !hasStockV3) {
+            await client.query(fs_1.default.readFileSync(resolveSqlPath('estoque-v3.sql'), 'utf8'));
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('stock_v3') ON CONFLICT (id) DO NOTHING;`);
+            applied.add('stock_v3');
+            console.log('✅ Migration stock_v3 aplicada.');
+        }
+        const hasMaintenanceCol = (await client.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='chamados' AND column_name='area_manutencao') AS ok")).rows[0]?.ok;
+        const hasMaintenanceForm = Boolean((await client.query("SELECT 1 FROM formularios f JOIN categorias c ON c.id = f.categoria_id WHERE c.slug = 'manutencao' LIMIT 1")).rowCount);
+        if (!applied.has('maintenance_v1') && (!hasMaintenanceCol || hasMaintenanceForm)) {
+            await client.query(fs_1.default.readFileSync(resolveSqlPath('manutencao-v1.sql'), 'utf8'));
+            if (hasMaintenanceForm) {
+                await client.query(`INSERT INTO schema_migrations (id) VALUES ('maintenance_v1') ON CONFLICT (id) DO NOTHING;`);
+                applied.add('maintenance_v1');
+                console.log('✅ Migration maintenance_v1 aplicada.');
+            }
+        }
+        if (!applied.has('sla_v1')) {
+            await client.query(fs_1.default.readFileSync(resolveSqlPath('sla-v1.sql'), 'utf8'));
+            await (0, sla_service_js_1.backfillHistoricalSla)(client);
+            await client.query(`INSERT INTO schema_migrations (id) VALUES ('sla_v1') ON CONFLICT (id) DO NOTHING;`);
+            applied.add('sla_v1');
+            console.log('✅ Migration sla_v1 aplicada e históricos reconstruídos.');
+        }
         await client.query('COMMIT');
         console.log('✅ Migrations concluídas com sucesso no Sistech Desk!');
     }
@@ -365,8 +442,54 @@ async function runMigrations() {
         client.release();
     }
 }
+async function getMigrationStatus() {
+    const client = await database_js_1.pool.connect();
+    try {
+        const hasTable = Boolean((await client.query("SELECT to_regclass('schema_migrations') AS t")).rows[0]?.t);
+        const recorded = new Set();
+        if (hasTable) {
+            const res = await client.query('SELECT id FROM schema_migrations');
+            for (const r of res.rows)
+                recorded.add(r.id);
+        }
+        const hasCore = Boolean((await client.query("SELECT to_regclass('chamados') AS t")).rows[0]?.t);
+        const hasV1 = Boolean((await client.query("SELECT to_regclass('estoque_materiais') AS t")).rows[0]?.t);
+        const hasV2 = (await client.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='estoque_materiais' AND column_name='unidade') AS ok")).rows[0]?.ok;
+        const hasV3 = (await client.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='estoque_materiais' AND column_name='aceita_pedido') AS ok")).rows[0]?.ok;
+        const hasMaintV1 = (await client.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='chamados' AND column_name='area_manutencao') AS ok")).rows[0]?.ok;
+        const hasSlaV1 = Boolean((await client.query("SELECT to_regclass('chamados_intervalos_tempo') AS t")).rows[0]?.t);
+        const items = [
+            { id: 'core_schema', applied: recorded.has('core_schema') || hasCore },
+            { id: 'stock_v1', applied: recorded.has('stock_v1') || hasV1 },
+            { id: 'stock_v2', applied: recorded.has('stock_v2') || Boolean(hasV2) },
+            { id: 'stock_v3', applied: recorded.has('stock_v3') || Boolean(hasV3) },
+            { id: 'maintenance_v1', applied: recorded.has('maintenance_v1') || Boolean(hasMaintV1) },
+            { id: 'sla_v1', applied: recorded.has('sla_v1') && hasSlaV1 },
+        ];
+        return items;
+    }
+    finally {
+        client.release();
+    }
+}
 if (process.argv[1]?.endsWith('migrate.ts') || process.argv[1]?.endsWith('migrate.js')) {
-    runMigrations()
-        .then(() => process.exit(0))
-        .catch(() => process.exit(1));
+    const isStatus = process.argv.includes('--status');
+    if (isStatus) {
+        getMigrationStatus()
+            .then((items) => {
+            for (const item of items) {
+                console.log(`${item.applied ? '[APPLIED]' : '[PENDING]'} ${item.id}`);
+            }
+            process.exit(0);
+        })
+            .catch((err) => {
+            console.error(err);
+            process.exit(1);
+        });
+    }
+    else {
+        runMigrations()
+            .then(() => process.exit(0))
+            .catch(() => process.exit(1));
+    }
 }

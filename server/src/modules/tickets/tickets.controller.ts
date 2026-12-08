@@ -1,14 +1,25 @@
 import { completeOrder, updateOrderStatus } from '../stock/stock.routes.js';
+import { generateServiceOrderPdf } from './ticket.pdf.js';
 import path from 'path';
 import fs from 'fs';
 import { isValidImageMagicBytes, cleanupUploadedFiles, getAttachmentsDir } from './attachments.js';
 import { Response } from 'express';
-import { query } from '../../config/database.js';
+import { pool, query } from '../../config/database.js';
 import { AuthRequest } from '../../middlewares/auth.js';
 import { generateProtocol } from '../../utils/protocol.js';
 import { logAudit } from '../../utils/audit.js';
 import { getSocketIO, emitQueueUpdated } from '../../config/socket.js';
 import { getUserGroupPermissions } from '../groups/groups.controller.js';
+import {
+  computeTicketSlaSummary,
+  openInterval,
+  transitionSlaOnAssign,
+  transitionSlaOnComplete,
+  transitionSlaOnReopen,
+  transitionSlaOnReturnToQueue,
+  transitionSlaOnWaitRequester,
+  transitionSlaOnRequesterReply,
+} from './sla.service.js';
 
 function canAccessStaffQueue(user: { perfil_codigo: string; pode_atender: boolean }): boolean {
   return (
@@ -60,7 +71,7 @@ export async function getQueueStats(req: AuthRequest, res: Response) {
         COUNT(*) FILTER (WHERE c.status = 'em_atendimento') AS em_atendimento,
         COUNT(*) FILTER (WHERE c.status = 'aguardando_usuario') AS aguardando_usuario,
         COUNT(*) FILTER (WHERE c.prioridade IN ('alta', 'urgente') AND c.status NOT IN ('resolvido', 'concluido', 'cancelado')) AS alta_prioridade,
-        COUNT(*) FILTER (WHERE c.status IN ('resolvido', 'concluido') AND DATE(COALESCE(c.data_resolucao, c.updated_at)) = CURRENT_DATE) AS resolvidos_hoje
+        COUNT(*) FILTER (WHERE c.status IN ('resolvido', 'concluido') AND DATE(COALESCE(c.data_conclusao, c.data_resolucao, c.updated_at)) = CURRENT_DATE) AS resolvidos_hoje
       FROM chamados c
       WHERE 1=1 ${groupFilter}
     `;
@@ -91,7 +102,7 @@ export async function getMyAssignedStats(req: AuthRequest, res: Response) {
       SELECT
         COUNT(*) FILTER (WHERE c.tecnico_id = $1 AND c.status = 'em_atendimento') as meus_em_atendimento,
         COUNT(*) FILTER (WHERE c.tecnico_id = $1 AND c.status = 'aguardando_usuario') as aguardando_usuario,
-        COUNT(*) FILTER (WHERE c.tecnico_id = $1 AND c.status IN ('resolvido', 'concluido') AND DATE(COALESCE(c.data_resolucao, c.updated_at)) = CURRENT_DATE) as resolvidos_hoje,
+        COUNT(*) FILTER (WHERE c.tecnico_id = $1 AND c.status IN ('resolvido', 'concluido') AND DATE(COALESCE(c.data_conclusao, c.data_resolucao, c.updated_at)) = CURRENT_DATE) as resolvidos_hoje,
         COUNT(*) FILTER (WHERE c.tecnico_id = $1 AND c.prazo_limite < NOW() AND c.status NOT IN ('resolvido', 'concluido', 'cancelado')) as em_atraso
       FROM chamados c
     `;
@@ -115,7 +126,7 @@ export async function getMyAssignedStats(req: AuthRequest, res: Response) {
 export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
   try {
     const user = req.user!;
-    const { aba = 'atuais', status, search, categoria_id, prioridade, page = '1', limit = '15', sort = 'prioridade' } = req.query;
+    const { aba = 'atuais', status, search, categoria_id, prioridade, area_manutencao, page = '1', limit = '15', sort = 'prioridade' } = req.query;
 
     if (!user.pode_atender && !['master', 'gestor', 'tecnico'].includes(user.perfil_codigo)) {
       return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
@@ -173,6 +184,15 @@ export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
       baseSql += ` AND c.prioridade = $${params.length}`;
     }
 
+    if (area_manutencao) {
+      if (area_manutencao === 'nao_informado') {
+        baseSql += ` AND cat.slug = 'manutencao' AND (c.area_manutencao IS NULL OR TRIM(c.area_manutencao) = '')`;
+      } else {
+        params.push(String(area_manutencao));
+        baseSql += ` AND c.area_manutencao = $${params.length}`;
+      }
+    }
+
     if (search) {
       params.push(`%${search}%`);
       baseSql += ` AND (c.protocolo ILIKE $${params.length} OR c.titulo ILIKE $${params.length} OR sol.nome ILIKE $${params.length} OR sol.re ILIKE $${params.length})`;
@@ -209,7 +229,7 @@ export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
     }
 
     const selectSql = `
-      SELECT c.id, c.protocolo, c.prioridade, c.status, c.titulo, c.descricao, c.vnc_ou_ip,
+      SELECT c.id, c.protocolo, c.prioridade, c.status, c.titulo, c.descricao, c.vnc_ou_ip, c.area_manutencao,
              c.created_at, c.updated_at, c.prazo_limite, c.data_resolucao, c.data_conclusao,
              c.grupo_atendimento_id, ea.nome as grupo_atendimento_nome, ea.slug as grupo_atendimento_slug,
              cat.id as categoria_id, cat.nome as categoria_nome, cat.slug as categoria_slug, cat.icone as categoria_icone,
@@ -256,6 +276,7 @@ export async function listTickets(req: AuthRequest, res: Response) {
       tecnico_id,
       setor_id,
       grupo_id,
+      area_manutencao,
       search,
       apenas_meus,
       periodo,
@@ -345,6 +366,15 @@ export async function listTickets(req: AuthRequest, res: Response) {
       baseSql += ` AND c.setor_solicitante_id = $${filterParams.length}`;
     }
 
+    if (area_manutencao) {
+      if (area_manutencao === 'nao_informado') {
+        baseSql += ` AND cat.slug = 'manutencao' AND (c.area_manutencao IS NULL OR TRIM(c.area_manutencao) = '')`;
+      } else {
+        filterParams.push(String(area_manutencao));
+        baseSql += ` AND c.area_manutencao = $${filterParams.length}`;
+      }
+    }
+
     if (periodo) {
       if (periodo === 'hoje') {
         baseSql += ` AND c.created_at >= CURRENT_DATE`;
@@ -388,7 +418,7 @@ export async function listTickets(req: AuthRequest, res: Response) {
     const offsetParamIndex = filterParams.length + 3;
 
     const selectSql = `
-      SELECT c.id, c.protocolo, c.prioridade, c.status, c.titulo, c.descricao, c.vnc_ou_ip,
+      SELECT c.id, c.protocolo, c.prioridade, c.status, c.titulo, c.descricao, c.vnc_ou_ip, c.area_manutencao,
              c.created_at, c.updated_at, c.prazo_limite, c.data_resolucao, c.data_conclusao,
              c.grupo_atendimento_id, ea.nome as grupo_atendimento_nome, ea.slug as grupo_atendimento_slug,
              cat.id as categoria_id, cat.nome as categoria_nome, cat.slug as categoria_slug, cat.icone as categoria_icone,
@@ -431,12 +461,16 @@ export async function getTicket(req: AuthRequest, res: Response) {
              sol.nome as solicitante_nome, sol.re as solicitante_re, sol.email as solicitante_email, sol.cargo as solicitante_cargo,
              setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
              tec.nome as tecnico_nome, tec.email as tecnico_email, tec.cargo as tecnico_cargo,
+             conc.nome as concluido_por_nome,
+             reab.nome as ultimo_reaberto_por_nome,
              rf.dados as formulario_dados, rf.colaboradores_acesso
       FROM chamados c
       JOIN categorias cat ON cat.id = c.categoria_id
       JOIN usuarios sol ON sol.id = c.solicitante_id
       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
+      LEFT JOIN usuarios conc ON conc.id = c.concluido_por_id
+      LEFT JOIN usuarios reab ON reab.id = c.ultimo_reaberto_por_id
       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
       LEFT JOIN respostas_formulario rf ON rf.chamado_id = c.id
       WHERE c.id::text = $1 OR c.protocolo = $1
@@ -491,6 +525,31 @@ export async function getTicket(req: AuthRequest, res: Response) {
     // Buscar avaliação caso exista
     const avalRes = await query('SELECT * FROM avaliacoes WHERE chamado_id = $1', [ticket.id]);
     ticket.avaliacao = avalRes.rows[0] || null;
+
+    // Buscar histórico de reaberturas
+    const reabRes = await query(
+      `SELECT r.*, u.nome as usuario_nome, tec_ant.nome as tecnico_anterior_nome, tec_nov.nome as tecnico_atribuido_nome
+       FROM chamados_reaberturas r
+       LEFT JOIN usuarios u ON u.id = r.usuario_id
+       LEFT JOIN usuarios tec_ant ON tec_ant.id = r.tecnico_anterior_id
+       LEFT JOIN usuarios tec_nov ON tec_nov.id = r.tecnico_atribuido_id
+       WHERE r.chamado_id = $1
+       ORDER BY r.ciclo ASC`,
+      [ticket.id]
+    );
+    ticket.reaberturas = reabRes.rows;
+
+    // Buscar intervalo ativo e calcular resumo oficial de SLA
+    const activeIvRes = await query(
+      `SELECT id, chamado_id, tipo, tecnico_id, ciclo, inicio, NOW() as server_now
+       FROM chamados_intervalos_tempo
+       WHERE chamado_id = $1 AND fim IS NULL
+       LIMIT 1`,
+      [ticket.id]
+    );
+    const activeIv = activeIvRes.rows[0] || null;
+    const serverNow = activeIv?.server_now ? new Date(activeIv.server_now) : new Date();
+    ticket.sla = computeTicketSlaSummary(ticket, activeIv, serverNow);
 
     return res.json({ ticket });
   } catch (error) {
@@ -681,6 +740,35 @@ export async function createTicket(req: AuthRequest, res: Response) {
         return res.status(400).json({ error: 'Título e descrição da solicitação são obrigatórios para Comunicação e Marketing' });
       }
     } else if (isManutencaoRequest) {
+      const areaRaw = respostas?.area_manutencao ?? req.body.area_manutencao;
+      const areaManutencao = typeof areaRaw === 'string' ? areaRaw.trim() : '';
+      if (!areaManutencao) {
+        cleanupUploadedFiles(files);
+        return res.status(400).json({ error: 'Por favor, selecione a área de manutenção.' });
+      }
+      const areaOptRes = await query(
+        `SELECT o.id, o.nome, o.ativo
+         FROM opcoes_campo_formulario o
+         JOIN campos_formulario cf ON cf.id = o.campo_id
+         JOIN formularios f ON f.id = cf.formulario_id
+         JOIN categorias c ON c.id = f.categoria_id
+         WHERE c.slug = 'manutencao' AND cf.nome_campo = 'area_manutencao' AND LOWER(TRIM(o.nome)) = LOWER(TRIM($1))
+         LIMIT 1`,
+        [areaManutencao]
+      );
+      if (areaOptRes.rows.length === 0 || !areaOptRes.rows[0].ativo) {
+        cleanupUploadedFiles(files);
+        return res.status(400).json({
+          error: `A área de manutenção "${areaManutencao}" foi desativada ou não está disponível para novas solicitações. Por favor, selecione uma opção ativa.`,
+        });
+      }
+      const areaNomeOficial = areaOptRes.rows[0].nome;
+      if (!respostas || typeof respostas !== 'object') {
+        respostas = { area_manutencao: areaNomeOficial };
+      } else {
+        respostas.area_manutencao = areaNomeOficial;
+      }
+
       if (!finalTitulo || !finalDescricao) {
         cleanupUploadedFiles(files);
         return res.status(400).json({ error: 'Título e descrição detalhada do problema/localização são obrigatórios para Manutenção' });
@@ -780,88 +868,109 @@ export async function createTicket(req: AuthRequest, res: Response) {
     const isNoVnc = isLoginRequest || isRelatorioRequest || isNovoSoftwareRequest || isMarketingRequest || isManutencaoRequest;
     const vncFinal = isNoVnc ? null : (vnc_ou_ip ? vnc_ou_ip.trim() : null);
 
-    // Inserir chamado com grupo_atendimento_id associado categoricamente pelo backend
-    const insertRes = await query(
-      `INSERT INTO chamados (
-        protocolo, categoria_id, setor_solicitante_id, setor_atendimento_id,
-        solicitante_id, prioridade, status, titulo, descricao, vnc_ou_ip, prazo_limite,
-        grupo_atendimento_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, 'aberto', $7, $8, $9, $10, $11)
-      RETURNING *`,
-      [
-        protocolo,
-        categoria_id,
-        setorSolicitante,
-        cat.setor_responsavel_id,
-        user.id,
-        prioridadeFinal,
-        finalTitulo,
-        finalDescricao,
-        vncFinal,
-        prazoLimite,
-        cat.grupo_atendimento_id,
-      ]
-    );
+    const areaManutencaoFinal = isManutencaoRequest && typeof respostas?.area_manutencao === 'string'
+      ? respostas.area_manutencao.trim()
+      : null;
 
-    const ticket = insertRes.rows[0];
+    // Inserir chamado, intervalo de fila e registros iniciais em transação
+    const client = await pool.connect();
+    let ticket: any;
+    try {
+      await client.query('BEGIN');
 
-    // Inserir anexos no PostgreSQL vinculados ao chamado
-    if (files.length > 0) {
-      for (const file of files) {
-        await query(
-          `INSERT INTO anexos (
-            chamado_id, nome_original, nome_arquivo, caminho, mime_type, tamanho_bytes, enviado_por_id
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      const insertRes = await client.query(
+        `INSERT INTO chamados (
+          protocolo, categoria_id, setor_solicitante_id, setor_atendimento_id,
+          solicitante_id, prioridade, status, titulo, descricao, vnc_ou_ip, prazo_limite,
+          grupo_atendimento_id, area_manutencao
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'aberto', $7, $8, $9, $10, $11, $12)
+        RETURNING *`,
+        [
+          protocolo,
+          categoria_id,
+          setorSolicitante,
+          cat.setor_responsavel_id,
+          user.id,
+          prioridadeFinal,
+          finalTitulo,
+          finalDescricao,
+          vncFinal,
+          prazoLimite,
+          cat.grupo_atendimento_id,
+          areaManutencaoFinal,
+        ]
+      );
+
+      ticket = insertRes.rows[0];
+
+      // Iniciar imediatamente o tempo de espera na fila
+      await openInterval(client, ticket.id, 'fila', null, 1, new Date(ticket.created_at));
+
+      // Inserir anexos no PostgreSQL vinculados ao chamado
+      if (files.length > 0) {
+        for (const file of files) {
+          await client.query(
+            `INSERT INTO anexos (
+              chamado_id, nome_original, nome_arquivo, caminho, mime_type, tamanho_bytes, enviado_por_id
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [
+              ticket.id,
+              file.originalname,
+              file.filename,
+              path.join('uploads', 'attachments', file.filename),
+              file.mimetype,
+              file.size,
+              user.id,
+            ]
+          );
+        }
+      }
+
+      // Inserir respostas dinâmicas caso fornecidas
+      if (respostas || colaboradores_acesso) {
+        await client.query(
+          `INSERT INTO respostas_formulario (chamado_id, dados, colaboradores_acesso)
+           VALUES ($1, $2, $3)`,
           [
             ticket.id,
-            file.originalname,
-            file.filename,
-            path.join('uploads', 'attachments', file.filename),
-            file.mimetype,
-            file.size,
-            user.id,
+            JSON.stringify(respostas || {}),
+            JSON.stringify(colaboradores_acesso || []),
           ]
         );
       }
-    }
 
-    // Inserir respostas dinâmicas caso fornecidas
-    if (respostas || colaboradores_acesso) {
-      await query(
-        `INSERT INTO respostas_formulario (chamado_id, dados, colaboradores_acesso)
-         VALUES ($1, $2, $3)`,
-        [
-          ticket.id,
-          JSON.stringify(respostas || {}),
-          JSON.stringify(colaboradores_acesso || []),
-        ]
+      // Inserir evento de abertura no histórico
+      await client.query(
+        `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_novo)
+         VALUES ($1, $2, 'abertura', 'Chamado aberto pelo colaborador', 'aberto')`,
+        [ticket.id, user.id]
       );
-    }
 
-    // Inserir evento de abertura no histórico
-    await query(
-      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_novo)
-       VALUES ($1, $2, 'abertura', 'Chamado aberto pelo colaborador', 'aberto')`,
-      [ticket.id, user.id]
-    );
-
-    // Mensagem inicial no chat
-    await query(
-      `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
-       VALUES ($1, $2, $3, 'texto', false, true)`,
-      [ticket.id, user.id, finalDescricao]
-    );
-
-    // Notificação interna restrita aos atendentes autorizados do grupo responsável
-    if (cat.grupo_atendimento_id) {
-      await query(
-        `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-         SELECT ue.usuario_id, $1::uuid, 'Novo chamado aberto', 'Chamado ' || $2 || ' foi aberto por ' || $3, 'chamado_criado', '/technician/tickets/' || $1::text
-         FROM usuarios_equipes ue
-         JOIN usuarios u ON u.id = ue.usuario_id
-         WHERE ue.equipe_id = $4 AND ue.ativo = true AND u.ativo = true AND u.id != $5`,
-        [ticket.id, ticket.protocolo, user.nome, cat.grupo_atendimento_id, user.id]
+      // Mensagem inicial no chat
+      await client.query(
+        `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
+         VALUES ($1, $2, $3, 'texto', false, true)`,
+        [ticket.id, user.id, finalDescricao]
       );
+
+      // Notificação interna restrita aos atendentes autorizados do grupo responsável
+      if (cat.grupo_atendimento_id) {
+        await client.query(
+          `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+           SELECT ue.usuario_id, $1::uuid, 'Novo chamado aberto', 'Chamado ' || $2 || ' foi aberto por ' || $3, 'chamado_criado', '/technician/tickets/' || $1::text
+           FROM usuarios_equipes ue
+           JOIN usuarios u ON u.id = ue.usuario_id
+           WHERE ue.equipe_id = $4 AND ue.ativo = true AND u.ativo = true AND u.id != $5`,
+          [ticket.id, ticket.protocolo, user.nome, cat.grupo_atendimento_id, user.id]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     await logAudit(req, user.id, 'abertura_chamado', 'chamados', ticket.id, null, {
@@ -893,29 +1002,49 @@ export async function createTicket(req: AuthRequest, res: Response) {
 
 // 7. Assumir ou Transferir chamado com concorrência atômica e validação de grupo
 export async function assignTicket(req: AuthRequest, res: Response) {
-  try {
-    const { id } = req.params;
-    const { tecnico_id, motivo } = req.body;
-    const user = req.user!;
+  const { id } = req.params;
+  const { tecnico_id, motivo, devolver_fila } = req.body;
+  const user = req.user!;
 
-    if (!user.pode_atender && !['master', 'gestor', 'tecnico'].includes(user.perfil_codigo)) {
-      return res.status(403).json({ error: 'Você não tem permissão para assumir ou transferir chamados' });
+  if (devolver_fila === true || tecnico_id === null) {
+    return returnTicketToQueue(req, res);
+  }
+
+  if (!user.pode_atender && !['master', 'gestor', 'tecnico'].includes(user.perfil_codigo)) {
+    return res.status(403).json({ error: 'Você não tem permissão para assumir ou transferir chamados' });
+  }
+
+  if (!canAccessStaffQueue(user)) {
+    return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+  }
+
+  const client = await pool.connect();
+  let clientReleased = false;
+  const releaseClient = () => {
+    if (!clientReleased) {
+      clientReleased = true;
+      client.release();
     }
+  };
+  try {
+    await client.query('BEGIN');
 
-    const ticketRes = await query('SELECT * FROM chamados WHERE id = $1', [id]);
+    const ticketRes = await client.query('SELECT * FROM chamados WHERE id = $1 FOR UPDATE', [id]);
     if (ticketRes.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Chamado não encontrado' });
     }
     const ticket = ticketRes.rows[0];
 
-    // Validação de Permissão de Grupo: Atendentes só podem assumir chamados do seu grupo
-    if (!canAccessStaffQueue(user)) {
-      return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+    if (['concluido', 'cancelado'].includes(ticket.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Chamados concluídos ou cancelados não podem ser atribuídos sem reabertura.' });
     }
 
     if (user.perfil_codigo !== 'master') {
-      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
+      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo, client);
       if (!ticket.grupo_atendimento_id || !perms.groupIds.includes(ticket.grupo_atendimento_id)) {
+        await client.query('ROLLBACK');
         return res.status(403).json({ error: 'Você não tem permissão para atuar em chamados deste grupo' });
       }
     }
@@ -925,47 +1054,55 @@ export async function assignTicket(req: AuthRequest, res: Response) {
     if (!isTransfer) {
       // ASSUMIR CHAMADO
       if (ticket.tecnico_id && ticket.tecnico_id !== user.id) {
+        await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Este chamado já foi assumido por outro atendente.' });
       }
 
+      const isFirstAssign = !ticket.data_primeira_atribuicao;
       const novoStatus = ['aberto', 'em_triagem'].includes(ticket.status) ? 'em_atendimento' : ticket.status;
-      const updateRes = await query(
+      const updateRes = await client.query(
         `UPDATE chamados
-         SET tecnico_id = $1, status = $2, updated_at = NOW()
+         SET tecnico_id = $1, status = $2, destaque_tecnico = false, updated_at = NOW()
          WHERE id = $3 AND (tecnico_id IS NULL OR tecnico_id = $1)
          RETURNING *`,
         [user.id, novoStatus, id]
       );
 
       if (updateRes.rows.length === 0) {
+        await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Este chamado já foi assumido por outro atendente.' });
       }
 
+      await transitionSlaOnAssign(client, ticket, user.id, true);
+
       const tecNome = user.nome;
 
-      await query(
+      await client.query(
         `INSERT INTO atribuicoes_chamados (chamado_id, tecnico_anterior_id, tecnico_novo_id, atribuido_por_id, motivo)
          VALUES ($1, $2, $3, $4, $5)`,
         [id, ticket.tecnico_id, user.id, user.id, motivo || 'Chamado assumido na fila de atendimento']
       );
 
-      await query(
+      await client.query(
         `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-         VALUES ($1, $2, 'atribuicao', $3, $4, $5)`,
-        [id, user.id, `Chamado assumido pelo atendente ${tecNome}`, ticket.status, novoStatus]
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, user.id, isFirstAssign ? 'primeira_atribuicao' : 'atribuicao', `Chamado assumido pelo atendente ${tecNome}`, ticket.status, novoStatus]
       );
 
-      await query(
+      await client.query(
         `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
          VALUES ($1, $2, $3, 'sistema', false, true)`,
         [id, user.id, `Atendimento assumido por ${tecNome}.`]
       );
 
-      await query(
+      await client.query(
         `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
          VALUES ($1, $2::uuid, 'Atendente atribuído ao seu chamado', 'O atendente ' || $3 || ' assumiu o atendimento do seu chamado ' || $4, 'tecnico_atribuido', '/collaborator/tickets/' || $2::text)`,
         [ticket.solicitante_id, id, tecNome, ticket.protocolo]
       );
+
+      await client.query('COMMIT');
+      releaseClient();
 
       await logAudit(req, user.id, 'assumir_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: user.id });
 
@@ -996,7 +1133,7 @@ export async function assignTicket(req: AuthRequest, res: Response) {
       });
     } else {
       // TRANSFERIR CHAMADO
-      const targetRes = await query(
+      const targetRes = await client.query(
         `SELECT u.id, u.nome, u.pode_atender, p.codigo as perfil_codigo
          FROM usuarios u
          JOIN perfis p ON p.id = u.perfil_id
@@ -1004,53 +1141,61 @@ export async function assignTicket(req: AuthRequest, res: Response) {
         [tecnico_id]
       );
       if (targetRes.rows.length === 0) {
+        await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Atendente de destino não encontrado' });
       }
       const targetTec = targetRes.rows[0];
 
       if (!targetTec.pode_atender && !['master', 'gestor', 'tecnico'].includes(targetTec.perfil_codigo)) {
+        await client.query('ROLLBACK');
         return res.status(400).json({ error: 'O usuário de destino não possui permissão de atendimento' });
       }
 
-      // Validar que o técnico de destino pertence ao mesmo grupo do chamado (exceto Master)
       if (targetTec.perfil_codigo !== 'master' && ticket.grupo_atendimento_id) {
-        const targetPerms = await getUserGroupPermissions(targetTec.id, targetTec.perfil_codigo);
+        const targetPerms = await getUserGroupPermissions(targetTec.id, targetTec.perfil_codigo, client);
         if (!targetPerms.groupIds.includes(ticket.grupo_atendimento_id)) {
+          await client.query('ROLLBACK');
           return res.status(400).json({ error: 'O técnico de destino não pertence ao grupo de atendimento deste chamado' });
         }
       }
 
-      const updateRes = await query(
+      const novoStatus = ['aberto', 'em_triagem'].includes(ticket.status) ? 'em_atendimento' : ticket.status;
+      const updateRes = await client.query(
         `UPDATE chamados
-         SET tecnico_id = $1, updated_at = NOW()
-         WHERE id = $2
+         SET tecnico_id = $1, status = $2, destaque_tecnico = false, updated_at = NOW()
+         WHERE id = $3
          RETURNING *`,
-        [tecnico_id, id]
+        [tecnico_id, novoStatus, id]
       );
 
-      await query(
+      await transitionSlaOnAssign(client, ticket, tecnico_id, false);
+
+      await client.query(
         `INSERT INTO atribuicoes_chamados (chamado_id, tecnico_anterior_id, tecnico_novo_id, atribuido_por_id, motivo)
          VALUES ($1, $2, $3, $4, $5)`,
         [id, ticket.tecnico_id, tecnico_id, user.id, motivo ? motivo.trim() : 'Transferência entre atendentes']
       );
 
-      await query(
-        `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-         VALUES ($1, $2, 'transferencia', $3, $4, $4)`,
-        [id, user.id, `Chamado transferido para ${targetTec.nome}. Motivo: ${motivo || 'Sem justificativa detalhada'}`, ticket.status]
+      await client.query(
+        `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo, justificativa)
+         VALUES ($1, $2, 'transferencia', $3, $4, $5, $6)`,
+        [id, user.id, `Chamado transferido para ${targetTec.nome}. Motivo: ${motivo || 'Sem justificativa detalhada'}`, ticket.status, novoStatus, motivo ? motivo.trim() : null]
       );
 
-      await query(
+      await client.query(
         `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
          VALUES ($1, $2, $3, 'sistema', false, true)`,
         [id, user.id, `Chamado transferido para ${targetTec.nome}.`]
       );
 
-      await query(
+      await client.query(
         `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
          VALUES ($1, $2::uuid, 'Chamado transferido para você', 'O chamado ' || $3 || ' foi transferido para seu atendimento por ' || $4, 'chamado_transferido', '/technician/tickets/' || $2::text)`,
         [tecnico_id, id, ticket.protocolo, user.nome]
       );
+
+      await client.query('COMMIT');
+      releaseClient();
 
       await logAudit(req, user.id, 'transferir_chamado', 'chamados', id, { tecnico_anterior: ticket.tecnico_id }, { tecnico_novo: tecnico_id, motivo });
 
@@ -1063,7 +1208,7 @@ export async function assignTicket(req: AuthRequest, res: Response) {
           tecnico_anterior_id: ticket.tecnico_id,
           tecnico_novo_id: targetTec.id,
           tecnico_nome: targetTec.nome,
-          status: ticket.status,
+          status: novoStatus,
         },
         {
           grupoId: ticket.grupo_atendimento_id,
@@ -1086,72 +1231,229 @@ export async function assignTicket(req: AuthRequest, res: Response) {
       });
     }
   } catch (error) {
+    await client.query('ROLLBACK');
     console.error('Erro ao atribuir chamado:', error);
     return res.status(500).json({ error: 'Erro ao atribuir chamado' });
+  } finally {
+    releaseClient();
+  }
+}
+
+// 7b. Devolver chamado para a fila geral (sem técnico responsável)
+export async function returnTicketToQueue(req: AuthRequest, res: Response) {
+  const { id } = req.params;
+  const { motivo } = req.body;
+  const user = req.user!;
+
+  if (!canAccessStaffQueue(user)) {
+    return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+  }
+
+  const client = await pool.connect();
+  let clientReleased = false;
+  const releaseClient = () => {
+    if (!clientReleased) {
+      clientReleased = true;
+      client.release();
+    }
+  };
+  try {
+    await client.query('BEGIN');
+
+    const ticketRes = await client.query('SELECT * FROM chamados WHERE id = $1 FOR UPDATE', [id]);
+    if (ticketRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Chamado não encontrado' });
+    }
+    const ticket = ticketRes.rows[0];
+
+    if (['concluido', 'cancelado'].includes(ticket.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Chamados concluídos ou cancelados não podem retornar à fila.' });
+    }
+
+    if (user.perfil_codigo !== 'master') {
+      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo, client);
+      const isAssigned = ticket.tecnico_id === user.id;
+      const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
+      if (!isAssigned && !inGroup) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Você não tem permissão para atuar em chamados deste grupo' });
+      }
+    }
+
+    const motivoTexto = typeof motivo === 'string' && motivo.trim() ? motivo.trim() : 'Devolvido para a fila geral';
+
+    const updateRes = await client.query(
+      `UPDATE chamados
+       SET tecnico_id = NULL, status = 'aberto', destaque_tecnico = false, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id]
+    );
+
+    await transitionSlaOnReturnToQueue(client, ticket, 'retorno_fila');
+
+    await client.query(
+      `INSERT INTO atribuicoes_chamados (chamado_id, tecnico_anterior_id, tecnico_novo_id, atribuido_por_id, motivo)
+       VALUES ($1, $2, NULL, $3, $4)`,
+      [id, ticket.tecnico_id, user.id, motivoTexto]
+    );
+
+    await client.query(
+      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo, justificativa)
+       VALUES ($1, $2, 'retorno_fila', $3, $4, 'aberto', $5)`,
+      [id, user.id, `Chamado devolvido para a fila geral por ${user.nome}.`, ticket.status, motivoTexto]
+    );
+
+    await client.query(
+      `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
+       VALUES ($1, $2, $3, 'sistema', false, true)`,
+      [id, user.id, `Chamado devolvido para a fila geral por ${user.nome}.`]
+    );
+
+    await client.query('COMMIT');
+    releaseClient();
+
+    await logAudit(req, user.id, 'devolver_fila', 'chamados', id, { tecnico_anterior: ticket.tecnico_id, status_anterior: ticket.status }, { tecnico_novo: null, status_novo: 'aberto', motivo: motivoTexto });
+
+    emitQueueUpdated(
+      {
+        action: 'retorno_fila',
+        ticketId: id,
+        grupo_id: ticket.grupo_atendimento_id,
+        tecnico_id: null,
+        status: 'aberto',
+      },
+      { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, ticket.tecnico_id] }
+    );
+    const io = getSocketIO();
+    if (io) {
+      io.to(`ticket_${id}`).emit('new_message', {
+        chamado_id: id,
+        tipo: 'sistema',
+        conteudo: `Chamado devolvido para a fila geral por ${user.nome}.`,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    return res.json({ message: 'Chamado devolvido para a fila geral', ticket: updateRes.rows[0] });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Erro ao devolver chamado para a fila:', error);
+    return res.status(500).json({ error: 'Erro ao devolver chamado para a fila' });
+  } finally {
+    releaseClient();
   }
 }
 
 // 8. Atualizar status do chamado
 export async function updateTicketStatus(req: AuthRequest, res: Response) {
-  try {
-    if (req.body.status === 'concluido' && (await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[req.params.id])).rowCount) return completeOrder(req,res);
-    const { id } = req.params;
-    const { status, motivo } = req.body;
-    const user = req.user!;
+  const { id } = req.params;
+  const { status, motivo } = req.body;
+  const user = req.user!;
 
-    if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[id])).rowCount) return updateOrderStatus(req,res);
+  if (status === 'concluido' && (await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [id])).rowCount) {
+    return completeOrder(req, res);
+  }
+  if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [id])).rowCount) {
+    return updateOrderStatus(req, res);
+  }
 
-    const statusValidos = [
-      'aberto',
-      'em_triagem',
-      'em_atendimento',
-      'aguardando_usuario',
-      'aguardando_terceiro',
-      'resolvido',
-      'concluido',
-      'cancelado',
-    ];
+  const statusValidos = [
+    'aberto',
+    'em_triagem',
+    'em_atendimento',
+    'aguardando_usuario',
+    'aguardando_terceiro',
+    'concluido',
+    'cancelado',
+  ];
 
-    if (!statusValidos.includes(status)) {
-      return res.status(400).json({ error: 'Status informado é inválido' });
+  if (!statusValidos.includes(status)) {
+    return res.status(400).json({ error: 'Status informado é inválido' });
+  }
+
+  const client = await pool.connect();
+  let clientReleased = false;
+  const releaseClient = () => {
+    if (!clientReleased) {
+      clientReleased = true;
+      client.release();
     }
+  };
+  try {
+    await client.query('BEGIN');
 
-    const ticketRes = await query('SELECT * FROM chamados WHERE id = $1', [id]);
+    const ticketRes = await client.query('SELECT * FROM chamados WHERE id = $1 FOR UPDATE', [id]);
     if (ticketRes.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Chamado não encontrado' });
     }
     const ticket = ticketRes.rows[0];
 
     // Validação de acesso por grupo
     if (!canAccessStaffQueue(user) && ticket.solicitante_id !== user.id) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Acesso negado para modificar este chamado' });
     }
 
     if (user.perfil_codigo !== 'master' && ticket.solicitante_id !== user.id) {
-      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
+      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo, client);
       const isAssigned = ticket.tecnico_id === user.id;
       const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
       if (!isAssigned && !inGroup) {
+        await client.query('ROLLBACK');
         return res.status(403).json({ error: 'Acesso negado para modificar chamados de outro grupo' });
       }
     }
 
-    await query(
-      `UPDATE chamados SET status = $1, updated_at = NOW() WHERE id = $2`,
-      [status, id]
+    if (ticket.status === 'concluido' && status !== 'concluido') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Use a opção de reabertura para reabrir um chamado concluído.' });
+    }
+
+    if (status === 'concluido' || status === 'cancelado') {
+      const closedAt = await transitionSlaOnComplete(client, id, status);
+      await client.query(
+        `UPDATE chamados
+         SET status = $1,
+             data_conclusao = CASE WHEN $1 = 'concluido' THEN $2 ELSE data_conclusao END,
+             concluido_por_id = CASE WHEN $1 = 'concluido' THEN $3 ELSE concluido_por_id END,
+             destaque_tecnico = false,
+             updated_at = NOW()
+         WHERE id = $4`,
+        [status, closedAt, user.id, id]
+      );
+    } else {
+      await client.query(
+        `UPDATE chamados SET status = $1, destaque_tecnico = false, updated_at = NOW() WHERE id = $2`,
+        [status, id]
+      );
+      if (status === 'aguardando_usuario' || status === 'aguardando_terceiro') {
+        await transitionSlaOnWaitRequester(client, ticket);
+      } else if (status === 'em_atendimento') {
+        await transitionSlaOnRequesterReply(client, ticket);
+      } else if (status === 'aberto' || status === 'em_triagem') {
+        if (!ticket.tecnico_id) {
+          await transitionSlaOnReturnToQueue(client, ticket, 'mudanca_status_fila');
+        }
+      }
+    }
+
+    await client.query(
+      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo, justificativa)
+       VALUES ($1, $2, 'mudanca_status', $3, $4, $5, $6)`,
+      [id, user.id, motivo || `Status alterado para ${status}`, ticket.status, status, motivo || null]
     );
 
-    await query(
-      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-       VALUES ($1, $2, 'mudanca_status', $3, $4, $5)`,
-      [id, user.id, motivo || `Status alterado para ${status}`, ticket.status, status]
-    );
-
-    await query(
+    await client.query(
       `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
        VALUES ($1, $2, $3, 'status_mudanca', false, true)`,
       [id, user.id, `Status do chamado atualizado para: ${status.replace('_', ' ').toUpperCase()}`]
     );
+
+    await client.query('COMMIT');
 
     emitQueueUpdated(
       {
@@ -1175,137 +1477,111 @@ export async function updateTicketStatus(req: AuthRequest, res: Response) {
 
     return res.json({ message: 'Status atualizado com sucesso', status });
   } catch (error) {
+    await client.query('ROLLBACK');
     console.error('Erro ao atualizar status:', error);
     return res.status(500).json({ error: 'Erro ao atualizar status' });
+  } finally {
+    releaseClient();
   }
 }
 
-// 9. Registrar Resolução do Chamado
-export async function resolveTicket(req: AuthRequest, res: Response) {
+// 9 & 10. Conclusão Definitiva do Chamado pelo Técnico (sem etapa intermediária aguardando solicitante)
+export async function completeTicket(req: AuthRequest, res: Response) {
+  const { id } = req.params;
+  if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'", [id])).rowCount) {
+    return completeOrder(req, res);
+  }
+
+  const { solucao } = req.body;
+  const user = req.user!;
+
+  if (!canAccessStaffQueue(user)) {
+    return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
+  }
+
+  const client = await pool.connect();
+  let clientReleased = false;
+  const releaseClient = () => {
+    if (!clientReleased) {
+      clientReleased = true;
+      client.release();
+    }
+  };
   try {
-    if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[req.params.id])).rowCount) {
-      req.body.status='resolvido'; req.body.motivo=req.body.solucao;
-      return updateOrderStatus(req,res);
-    }
-    const { id } = req.params;
-    const { solucao } = req.body;
-    const user = req.user!;
+    await client.query('BEGIN');
 
-    if (!solucao || solucao.trim().length < 5) {
-      return res.status(400).json({ error: 'Informe uma descrição clara da solução aplicada' });
-    }
-
-    const ticketRes = await query('SELECT * FROM chamados WHERE id = $1', [id]);
+    const ticketRes = await client.query('SELECT * FROM chamados WHERE id = $1 FOR UPDATE', [id]);
     if (ticketRes.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Chamado não encontrado' });
     }
     const ticket = ticketRes.rows[0];
 
-    if (!canAccessStaffQueue(user)) {
-      return res.status(403).json({ error: 'Acesso restrito à equipe técnica de atendimento' });
-    }
-
     if (user.perfil_codigo !== 'master') {
-      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
+      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo, client);
       const isAssigned = ticket.tecnico_id === user.id;
       const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
       if (!isAssigned && !inGroup) {
-        return res.status(403).json({ error: 'Acesso negado para resolver chamados deste grupo' });
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Acesso negado para concluir chamados deste grupo' });
       }
     }
 
-    await query(
+    if (['concluido', 'cancelado'].includes(ticket.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Este chamado já está concluído ou cancelado.' });
+    }
+
+    const solucaoFinal = typeof solucao === 'string' && solucao.trim().length > 0
+      ? solucao.trim()
+      : (ticket.solucao || '').trim();
+
+    if (!solucaoFinal || solucaoFinal.length < 5) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Informe uma descrição clara da solução aplicada (mínimo 5 caracteres).' });
+    }
+
+    const closedAt = await transitionSlaOnComplete(client, id, 'conclusao');
+    const isReconclusion = Number(ticket.reaberturas_count || 0) > 0;
+    const acaoHistorico = isReconclusion ? 'nova_conclusao' : 'conclusao';
+
+    const updateRes = await client.query(
       `UPDATE chamados
-       SET status = 'resolvido', solucao = $1, data_resolucao = NOW(), updated_at = NOW()
-       WHERE id = $2`,
-      [solucao.trim(), id]
+       SET status = 'concluido',
+           solucao = $1,
+           data_resolucao = COALESCE(data_resolucao, $2),
+           data_conclusao = $2,
+           concluido_por_id = $3,
+           destaque_tecnico = false,
+           updated_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
+      [solucaoFinal, closedAt, user.id, id]
     );
 
-    await query(
+    await client.query(
       `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-       VALUES ($1, $2, 'resolucao', $3, $4, 'resolvido')`,
-      [id, user.id, `Chamado marcado como resolvido: ${solucao.trim()}`, ticket.status]
+       VALUES ($1, $2, $3, $4, $5, 'concluido')`,
+      [id, user.id, acaoHistorico, `Chamado concluído por ${user.nome}: ${solucaoFinal}`, ticket.status]
     );
 
-    await query(
+    const sysMsg = `Solução registrada e chamado concluído por ${user.nome}: ${solucaoFinal}`;
+    await client.query(
       `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
        VALUES ($1, $2, $3, 'sistema', false, true)`,
-      [id, user.id, `Solução registrada pelo atendente: ${solucao.trim()}\n\nPor favor, confirme se o problema foi resolvido.`]
+      [id, user.id, sysMsg]
     );
 
-    await query(
+    await client.query(
       `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
-       VALUES ($1, $2::uuid, 'Seu chamado foi resolvido', 'O chamado ' || $3 || ' foi marcado como resolvido. Por favor, confira e confirme a conclusão.', 'chamado_resolvido', '/collaborator/tickets/' || $2::text)`,
-      [ticket.solicitante_id, id, ticket.protocolo]
+       VALUES ($1, $2::uuid, 'Seu chamado foi concluído', 'O chamado ' || $3 || ' foi concluído por ' || $4 || '. Caso deseje, você pode avaliar o atendimento.', 'chamado_concluido', '/collaborator/tickets/' || $2::text)`,
+      [ticket.solicitante_id, id, ticket.protocolo, user.nome]
     );
 
-    emitQueueUpdated(
-      {
-        action: 'status_mudanca',
-        ticketId: id,
-        grupo_id: ticket.grupo_atendimento_id,
-        tecnico_id: ticket.tecnico_id,
-        status: 'resolvido',
-      },
-      { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, ticket.tecnico_id] }
-    );
-    const io = getSocketIO();
-    if (io) {
-      io.to(`ticket_${id}`).emit('new_message', {
-        chamado_id: id,
-        tipo: 'sistema',
-        conteudo: `Solução registrada pelo atendente: ${solucao.trim()}\n\nPor favor, confirme se o problema foi resolvido.`,
-        created_at: new Date().toISOString(),
-      });
-    }
+    await client.query('COMMIT');
+    releaseClient();
 
-    return res.json({ message: 'Resolução registrada com sucesso' });
-  } catch (error) {
-    console.error('Erro ao registrar resolução:', error);
-    return res.status(500).json({ error: 'Erro ao registrar resolução' });
-  }
-}
-
-// 10. Confirmar Conclusão pelo Solicitante e Avaliar Atendimento
-export async function completeTicket(req: AuthRequest, res: Response) {
-  try {
-    if ((await query("SELECT 1 FROM chamados c JOIN categorias cat ON cat.id=c.categoria_id WHERE c.id=$1 AND cat.slug='pedidos'",[req.params.id])).rowCount) return completeOrder(req,res);
-    const { id } = req.params;
-    const { nota, comentario } = req.body;
-    const user = req.user!;
-
-    const ticketRes = await query('SELECT * FROM chamados WHERE id = $1', [id]);
-    if (ticketRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Chamado não encontrado' });
-    }
-    const ticket = ticketRes.rows[0];
-
-    // O solicitante, gestor do grupo ou master pode concluir
-    if (!canAccessStaffQueue(user) && ticket.solicitante_id !== user.id) {
-      return res.status(403).json({ error: 'Você só pode concluir os seus próprios chamados' });
-    }
-
-    await query(
-      `UPDATE chamados
-       SET status = 'concluido', data_conclusao = NOW(), updated_at = NOW()
-       WHERE id = $1`,
-      [id]
-    );
-
-    if (nota && Number(nota) >= 1 && Number(nota) <= 5) {
-      await query(
-        `INSERT INTO avaliacoes (chamado_id, usuario_id, nota, comentario)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (chamado_id) DO UPDATE SET nota = EXCLUDED.nota, comentario = EXCLUDED.comentario`,
-        [id, user.id, Number(nota), comentario ? comentario.trim() : null]
-      );
-    }
-
-    await query(
-      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
-       VALUES ($1, $2, 'conclusao', 'Chamado confirmado e concluído pelo solicitante', $3, 'concluido')`,
-      [id, user.id, ticket.status]
-    );
+    await logAudit(req, user.id, 'concluir_chamado', 'chamados', id, { status_anterior: ticket.status }, { status_novo: 'concluido', concluido_por: user.id });
 
     emitQueueUpdated(
       {
@@ -1322,15 +1598,237 @@ export async function completeTicket(req: AuthRequest, res: Response) {
       io.to(`ticket_${id}`).emit('new_message', {
         chamado_id: id,
         tipo: 'sistema',
-        conteudo: 'Chamado confirmado e concluído com sucesso.',
+        conteudo: sysMsg,
         created_at: new Date().toISOString(),
       });
     }
 
-    return res.json({ message: 'Chamado concluído com sucesso. Obrigado pela avaliação!' });
+    return res.json({ message: 'Chamado concluído com sucesso!', ticket: updateRes.rows[0] });
   } catch (error) {
+    await client.query('ROLLBACK');
     console.error('Erro ao concluir chamado:', error);
     return res.status(500).json({ error: 'Erro ao concluir chamado' });
+  } finally {
+    releaseClient();
+  }
+}
+
+// Compatibilidade: /resolve também conclui definitivamente
+export async function resolveTicket(req: AuthRequest, res: Response) {
+  return completeTicket(req, res);
+}
+
+// 10b. Avaliação de Satisfação Independente (não altera status nem SLA)
+export async function rateTicket(req: AuthRequest, res: Response) {
+  try {
+    const { id } = req.params;
+    const { nota, comentario } = req.body;
+    const user = req.user!;
+
+    const notaNum = Number(nota);
+    if (!Number.isInteger(notaNum) || notaNum < 1 || notaNum > 5) {
+      return res.status(400).json({ error: 'Informe uma nota válida de 1 a 5.' });
+    }
+
+    const ticketRes = await query('SELECT * FROM chamados WHERE id = $1', [id]);
+    if (ticketRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Chamado não encontrado' });
+    }
+    const ticket = ticketRes.rows[0];
+
+    if (ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
+      return res.status(403).json({ error: 'Somente o solicitante pode avaliar este chamado.' });
+    }
+
+    if (ticket.status !== 'concluido') {
+      return res.status(400).json({ error: 'A avaliação só pode ser registrada após a conclusão do chamado.' });
+    }
+
+    const avalRes = await query(
+      `INSERT INTO avaliacoes (chamado_id, usuario_id, nota, comentario)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (chamado_id) DO UPDATE SET nota = EXCLUDED.nota, comentario = EXCLUDED.comentario
+       RETURNING *`,
+      [id, user.id, notaNum, comentario ? String(comentario).trim() : null]
+    );
+
+    return res.json({ message: 'Avaliação registrada com sucesso. Obrigado pelo feedback!', avaliacao: avalRes.rows[0] });
+  } catch (error) {
+    console.error('Erro ao avaliar chamado:', error);
+    return res.status(500).json({ error: 'Erro ao registrar avaliação' });
+  }
+}
+
+// 11. Reabrir Chamado Concluído (com justificativa obrigatória)
+export async function reopenTicket(req: AuthRequest, res: Response) {
+  const { id } = req.params;
+  const { justificativa } = req.body;
+  const user = req.user!;
+
+  const motivoLimpo = typeof justificativa === 'string' ? justificativa.trim() : '';
+  if (motivoLimpo.length < 3) {
+    return res.status(400).json({ error: 'Informe o motivo da reabertura (mínimo 3 caracteres).' });
+  }
+
+  const client = await pool.connect();
+  let clientReleased = false;
+  const releaseClient = () => {
+    if (!clientReleased) {
+      clientReleased = true;
+      client.release();
+    }
+  };
+  try {
+    await client.query('BEGIN');
+
+    const ticketRes = await client.query('SELECT * FROM chamados WHERE id = $1 FOR UPDATE', [id]);
+    if (ticketRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Chamado não encontrado' });
+    }
+    const ticket = ticketRes.rows[0];
+
+    if (ticket.status !== 'concluido') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Somente chamados concluídos podem ser reabertos.' });
+    }
+
+    // Permissão: solicitante original, técnico/gestor autorizado do grupo responsável, ou master
+    const isOriginalRequester = ticket.solicitante_id === user.id;
+    let isAuthorizedStaff = user.perfil_codigo === 'master';
+    if (!isAuthorizedStaff && canAccessStaffQueue(user)) {
+      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo, client);
+      if (ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id)) {
+        isAuthorizedStaff = true;
+      }
+    }
+
+    if (!isOriginalRequester && !isAuthorizedStaff) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Você não tem permissão para reabrir este chamado.' });
+    }
+
+    // Verificar se o técnico anteriormente responsável continua ativo e autorizado
+    let keepTechId: string | null = null;
+    if (ticket.tecnico_id) {
+      const techRes = await client.query(
+        `SELECT u.id, u.ativo, u.pode_atender, p.codigo as perfil_codigo
+         FROM usuarios u
+         JOIN perfis p ON p.id = u.perfil_id
+         WHERE u.id = $1`,
+        [ticket.tecnico_id]
+      );
+      const prevTech = techRes.rows[0];
+      if (prevTech && prevTech.ativo && (prevTech.pode_atender || ['master', 'gestor', 'tecnico'].includes(prevTech.perfil_codigo))) {
+        if (prevTech.perfil_codigo === 'master' || !ticket.grupo_atendimento_id) {
+          keepTechId = prevTech.id;
+        } else {
+          const prevPerms = await getUserGroupPermissions(prevTech.id, prevTech.perfil_codigo, client);
+          if (prevPerms.groupIds.includes(ticket.grupo_atendimento_id)) {
+            keepTechId = prevTech.id;
+          }
+        }
+      }
+    }
+
+    const newStatus = keepTechId ? 'em_atendimento' : 'aberto';
+    const newReaberturasCount = Number(ticket.reaberturas_count || 0) + 1;
+    const newCiclo = newReaberturasCount + 1;
+
+    const updateRes = await client.query(
+      `UPDATE chamados
+       SET status = $1,
+           tecnico_id = $2,
+           reaberturas_count = $3,
+           ultima_reabertura_em = NOW(),
+           ultimo_reaberto_por_id = $4,
+           destaque_tecnico = $5,
+           updated_at = NOW()
+       WHERE id = $6
+       RETURNING *`,
+      [newStatus, keepTechId, newReaberturasCount, user.id, Boolean(keepTechId && isOriginalRequester), id]
+    );
+
+    await transitionSlaOnReopen(client, id, keepTechId, newCiclo);
+
+    await client.query(
+      `INSERT INTO chamados_reaberturas
+        (chamado_id, ciclo, usuario_id, justificativa, tecnico_anterior_id, tecnico_atribuido_id, status_anterior, status_novo)
+       VALUES ($1, $2, $3, $4, $5, $6, 'concluido', $7)`,
+      [id, newCiclo, user.id, motivoLimpo, ticket.tecnico_id, keepTechId, newStatus]
+    );
+
+    await client.query(
+      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo, justificativa)
+       VALUES ($1, $2, 'reabertura', $3, 'concluido', $4, $5)`,
+      [id, user.id, `Chamado reaberto por ${user.nome}. Motivo: ${motivoLimpo}`, newStatus, motivoLimpo]
+    );
+
+    const sysMsg = `Chamado reaberto por ${user.nome}.\nMotivo: ${motivoLimpo}`;
+    await client.query(
+      `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
+       VALUES ($1, $2, $3, 'sistema', false, true)`,
+      [id, user.id, sysMsg]
+    );
+
+    // Notificações aos envolvidos
+    if (keepTechId && keepTechId !== user.id) {
+      await client.query(
+        `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+         VALUES ($1, $2::uuid, 'Chamado reaberto', 'O chamado ' || $3 || ' foi reaberto por ' || $4 || '. Motivo: ' || $5, 'chamado_reaberto', '/technician/tickets/' || $2::text)`,
+        [keepTechId, id, ticket.protocolo, user.nome, motivoLimpo]
+      );
+    } else if (!keepTechId && ticket.grupo_atendimento_id) {
+      await client.query(
+        `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+         SELECT ue.usuario_id, $1::uuid, 'Chamado reaberto na fila', 'O chamado ' || $2 || ' foi reaberto por ' || $3 || ' e retornou à fila geral.', 'chamado_reaberto', '/technician/tickets/' || $1::text
+         FROM usuarios_equipes ue
+         JOIN usuarios u ON u.id = ue.usuario_id
+         WHERE ue.equipe_id = $4 AND ue.ativo = true AND u.ativo = true AND u.id != $5`,
+        [id, ticket.protocolo, user.nome, ticket.grupo_atendimento_id, user.id]
+      );
+    }
+
+    if (ticket.solicitante_id !== user.id) {
+      await client.query(
+        `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, tipo, link)
+         VALUES ($1, $2::uuid, 'Seu chamado foi reaberto', 'O chamado ' || $3 || ' foi reaberto por ' || $4 || '.', 'chamado_reaberto', '/collaborator/tickets/' || $2::text)`,
+        [ticket.solicitante_id, id, ticket.protocolo, user.nome]
+      );
+    }
+
+    await client.query('COMMIT');
+    releaseClient();
+
+    await logAudit(req, user.id, 'reabrir_chamado', 'chamados', id, { status_anterior: 'concluido' }, { status_novo: newStatus, tecnico_id: keepTechId, justificativa: motivoLimpo, reaberturas_count: newReaberturasCount });
+
+    emitQueueUpdated(
+      {
+        action: 'reabertura',
+        ticketId: id,
+        grupo_id: ticket.grupo_atendimento_id,
+        tecnico_id: keepTechId,
+        status: newStatus,
+      },
+      { grupoId: ticket.grupo_atendimento_id, userIds: [ticket.solicitante_id, keepTechId, ticket.tecnico_id] }
+    );
+    const io = getSocketIO();
+    if (io) {
+      io.to(`ticket_${id}`).emit('new_message', {
+        chamado_id: id,
+        tipo: 'sistema',
+        conteudo: sysMsg,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    return res.json({ message: 'Chamado reaberto com sucesso!', ticket: updateRes.rows[0] });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Erro ao reabrir chamado:', error);
+    return res.status(500).json({ error: 'Erro ao reabrir chamado' });
+  } finally {
+    releaseClient();
   }
 }
 
@@ -1398,5 +1896,391 @@ export async function getTicketAttachment(req: AuthRequest, res: Response) {
   } catch (error) {
     console.error('Erro ao acessar anexo:', error);
     return res.status(500).json({ error: 'Erro ao carregar anexo' });
+  }
+}
+
+// 11. Exportar Ordem de Serviço em PDF (qualquer categoria, respeitando permissão de visualização)
+export async function exportTicketPdf(req: AuthRequest, res: Response) {
+  try {
+    const { id } = req.params;
+    const user = req.user!;
+
+    const result = await query(
+      `SELECT c.*,
+              cat.nome as categoria_nome, cat.slug as categoria_slug,
+              ea.nome as grupo_atendimento_nome, ea.slug as grupo_atendimento_slug,
+              sol.nome as solicitante_nome,
+              setor_sol.nome as setor_solicitante_nome,
+              tec.nome as tecnico_nome
+       FROM chamados c
+       JOIN categorias cat ON cat.id = c.categoria_id
+       JOIN usuarios sol ON sol.id = c.solicitante_id
+       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
+       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
+       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
+       WHERE c.id::text = $1 OR c.protocolo = $1`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Chamado não encontrado' });
+    }
+
+    const ticket = result.rows[0];
+
+    if (!canAccessStaffQueue(user) && ticket.solicitante_id !== user.id) {
+      return res.status(403).json({
+        error: 'Acesso negado: você não possui permissão para exportar este chamado',
+      });
+    }
+
+    if (canAccessStaffQueue(user) && ticket.solicitante_id !== user.id && user.perfil_codigo !== 'master') {
+      const perms = await getUserGroupPermissions(user.id, user.perfil_codigo);
+      const isAssigned = ticket.tecnico_id === user.id;
+      const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
+      if (!isAssigned && !inGroup) {
+        return res.status(403).json({ error: 'Acesso negado: este chamado pertence a outro grupo de atendimento' });
+      }
+    }
+
+    const pdfBuffer = await generateServiceOrderPdf(ticket);
+    const safeProto = String(ticket.protocolo || ticket.id).replace(/[^A-Za-z0-9._-]/g, '');
+    const fileName = `OS-${safeProto}.pdf`;
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    return res.send(pdfBuffer);
+  } catch (error) {
+    console.error('Erro ao exportar OS em PDF:', error);
+    return res.status(500).json({ error: 'Erro ao gerar PDF da Ordem de Serviço' });
+  }
+}
+
+// 12. Reclassificar categoria do chamado e transferir fila automaticamente
+export async function reclassifyTicket(req: AuthRequest, res: Response) {
+  const user = req.user!;
+  if (!canAccessStaffQueue(user)) {
+    return res.status(403).json({ error: 'Acesso negado: colaboradores não podem alterar a categoria do chamado' });
+  }
+
+  const { id } = req.params;
+  const { nova_categoria_id, motivo, respostas: rawRespostas } = req.body;
+  const motivoLimpo = typeof motivo === 'string' ? motivo.trim() : '';
+
+  if (!nova_categoria_id || typeof nova_categoria_id !== 'string') {
+    return res.status(400).json({ error: 'Selecione a nova categoria' });
+  }
+  if (!motivoLimpo) {
+    return res.status(400).json({ error: 'Informe o motivo da alteração de categoria' });
+  }
+
+  const perms =
+    user.perfil_codigo !== 'master'
+      ? await getUserGroupPermissions(user.id, user.perfil_codigo)
+      : null;
+
+  const client = await pool.connect();
+  let clientReleased = false;
+  const releaseClient = () => {
+    if (!clientReleased) {
+      clientReleased = true;
+      client.release();
+    }
+  };
+  try {
+    await client.query('BEGIN');
+
+    const ticketRes = await client.query(
+      `SELECT c.*,
+              cat.nome as categoria_nome, cat.slug as categoria_slug,
+              ea.nome as grupo_nome, ea.slug as grupo_slug,
+              tec.nome as tecnico_nome
+       FROM chamados c
+       JOIN categorias cat ON cat.id = c.categoria_id
+       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
+       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
+       WHERE c.id::text = $1 OR c.protocolo = $1
+       FOR UPDATE OF c`,
+      [id]
+    );
+
+    if (ticketRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Chamado não encontrado' });
+    }
+
+    const ticket = ticketRes.rows[0];
+
+    if (perms) {
+      const isAssigned = ticket.tecnico_id === user.id;
+      const inGroup = ticket.grupo_atendimento_id && perms.groupIds.includes(ticket.grupo_atendimento_id);
+      if (!isAssigned && !inGroup) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Acesso negado: este chamado pertence a outro grupo de atendimento' });
+      }
+    }
+
+    if (['concluido', 'cancelado'].includes(ticket.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: 'Chamados concluídos ou cancelados não podem ser reclassificados sem reabertura prévia.',
+      });
+    }
+
+    if (ticket.categoria_id === nova_categoria_id) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'O chamado já pertence à categoria selecionada.' });
+    }
+
+    const newCatRes = await client.query(
+      `SELECT cat.*, ea.nome as grupo_nome, ea.slug as grupo_slug
+       FROM categorias cat
+       LEFT JOIN equipes_atendimento ea ON ea.id = cat.grupo_atendimento_id
+       WHERE cat.id = $1`,
+      [nova_categoria_id]
+    );
+
+    if (newCatRes.rows.length === 0 || !newCatRes.rows[0].ativo) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'A categoria de destino não existe ou está inativa.' });
+    }
+
+    const newCat = newCatRes.rows[0];
+    const incomingRespostas: Record<string, any> =
+      rawRespostas && typeof rawRespostas === 'object' ? { ...rawRespostas } : {};
+
+    let areaManutencaoFinal: string | null = ticket.area_manutencao || null;
+
+    if (newCat.slug === 'manutencao') {
+      const areaRaw = incomingRespostas.area_manutencao ?? req.body.area_manutencao;
+      const areaTrim = typeof areaRaw === 'string' ? areaRaw.trim() : '';
+      if (!areaTrim) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Por favor, selecione a área de manutenção.' });
+      }
+      const optRes = await client.query(
+        `SELECT o.nome, o.ativo
+         FROM opcoes_campo_formulario o
+         JOIN campos_formulario cf ON cf.id = o.campo_id
+         JOIN formularios f ON f.id = cf.formulario_id
+         WHERE f.categoria_id = $1 AND cf.nome_campo = 'area_manutencao' AND LOWER(TRIM(o.nome)) = LOWER(TRIM($2))
+         LIMIT 1`,
+        [newCat.id, areaTrim]
+      );
+      if (optRes.rows.length === 0 || !optRes.rows[0].ativo) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'A área de manutenção selecionada está inativa ou inválida.' });
+      }
+      areaManutencaoFinal = optRes.rows[0].nome;
+      incomingRespostas.area_manutencao = areaManutencaoFinal;
+    } else if (newCat.slug === 'hardware-rede') {
+      const equipRaw = incomingRespostas.tipo_equipamento ?? req.body.tipo_equipamento;
+      if (typeof equipRaw === 'string' && equipRaw.trim()) {
+        const optRes = await client.query(
+          `SELECT o.nome, o.ativo
+           FROM opcoes_campo_formulario o
+           JOIN campos_formulario cf ON cf.id = o.campo_id
+           JOIN formularios f ON f.id = cf.formulario_id
+           WHERE f.categoria_id = $1 AND cf.nome_campo = 'tipo_equipamento' AND LOWER(TRIM(o.nome)) = LOWER(TRIM($2))
+           LIMIT 1`,
+          [newCat.id, equipRaw.trim()]
+        );
+        if (optRes.rows.length === 0 || !optRes.rows[0].ativo) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'O tipo de equipamento selecionado está inativo ou inválido.' });
+        }
+        incomingRespostas.tipo_equipamento = optRes.rows[0].nome;
+      }
+    }
+
+    const oldGroupId = ticket.grupo_atendimento_id ? String(ticket.grupo_atendimento_id) : '';
+    const newGroupId = newCat.grupo_atendimento_id ? String(newCat.grupo_atendimento_id) : '';
+    const changedDepartment = oldGroupId !== newGroupId;
+
+    const newTechId = changedDepartment ? null : ticket.tecnico_id;
+    const newStatus = changedDepartment ? 'aberto' : ticket.status;
+
+    const updatedRes = await client.query(
+      `UPDATE chamados
+       SET categoria_id = $1,
+           grupo_atendimento_id = $2,
+           setor_atendimento_id = $3,
+           tecnico_id = $4,
+           status = $5,
+           area_manutencao = $6,
+           updated_at = NOW()
+       WHERE id = $7
+       RETURNING *`,
+      [
+        newCat.id,
+        newCat.grupo_atendimento_id,
+        newCat.setor_responsavel_id,
+        newTechId,
+        newStatus,
+        areaManutencaoFinal,
+        ticket.id,
+      ]
+    );
+
+    if (changedDepartment && ticket.tecnico_id) {
+      await transitionSlaOnReturnToQueue(client, ticket, 'reclassificacao_outro_grupo');
+    }
+
+    // Preservar respostas anteriores e mesclar novas respostas
+    if (Object.keys(incomingRespostas).length > 0) {
+      const existingResp = await client.query(
+        'SELECT id, dados FROM respostas_formulario WHERE chamado_id = $1',
+        [ticket.id]
+      );
+      if (existingResp.rows.length > 0) {
+        const merged = { ...(existingResp.rows[0].dados || {}), ...incomingRespostas };
+        await client.query(
+          'UPDATE respostas_formulario SET dados = $1 WHERE id = $2',
+          [JSON.stringify(merged), existingResp.rows[0].id]
+        );
+      } else {
+        await client.query(
+          `INSERT INTO respostas_formulario (chamado_id, dados, colaboradores_acesso)
+           VALUES ($1, $2, '[]'::jsonb)`,
+          [ticket.id, JSON.stringify(incomingRespostas)]
+        );
+      }
+    }
+
+    // Registrar alteração no histórico de atribuições se houve remoção de técnico por mudança de departamento
+    if (changedDepartment && ticket.tecnico_id) {
+      await client.query(
+        `INSERT INTO atribuicoes_chamados (chamado_id, tecnico_anterior_id, tecnico_novo_id, atribuido_por_id, motivo)
+         VALUES ($1, $2, NULL, $3, $4)`,
+        [ticket.id, ticket.tecnico_id, user.id, `Reclassificação de categoria: ${motivoLimpo}`]
+      );
+    }
+
+    const oldGroupName = ticket.grupo_nome || 'Não definido';
+    const newGroupName = newCat.grupo_nome || 'Não definido';
+    const histDesc = [
+      `Chamado reclassificado por ${user.nome}`,
+      `Categoria anterior: ${ticket.categoria_nome}`,
+      `Nova categoria: ${newCat.nome}`,
+      `Departamento anterior: ${oldGroupName}`,
+      `Departamento de destino: ${newGroupName}`,
+      ticket.tecnico_nome ? `Técnico anterior: ${ticket.tecnico_nome}` : null,
+      `Motivo: ${motivoLimpo}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    await client.query(
+      `INSERT INTO historico_chamados (chamado_id, usuario_id, acao, descricao, status_anterior, status_novo)
+       VALUES ($1, $2, 'reclassificacao', $3, $4, $5)`,
+      [ticket.id, user.id, histDesc, ticket.status, newStatus]
+    );
+
+    const publicMsgText =
+      'Seu chamado foi redirecionado para a equipe responsável pelo atendimento. Não é necessário abrir uma nova solicitação.';
+
+    const msgRes = await client.query(
+      `INSERT INTO mensagens_chamados (chamado_id, autor_id, conteudo, tipo, eh_nota_interna, lida)
+       VALUES ($1, $2, $3, 'sistema', false, false)
+       RETURNING *`,
+      [ticket.id, user.id, publicMsgText]
+    );
+
+    // Notificar solicitante (sem expor justificativa interna)
+    await client.query(
+      `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, link)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        ticket.solicitante_id,
+        ticket.id,
+        `Chamado ${ticket.protocolo} redirecionado`,
+        publicMsgText,
+        `/collaborator/tickets/${ticket.id}`,
+      ]
+    );
+
+    // Notificar equipe de destino quando houver mudança de departamento
+    if (changedDepartment && newCat.grupo_atendimento_id) {
+      await client.query(
+        `INSERT INTO notificacoes (usuario_id, chamado_id, titulo, mensagem, link)
+         SELECT DISTINCT u.id, $1::uuid, $2, $3, $4
+         FROM usuarios u
+         JOIN equipes_atendimento ea ON ea.id = $5::uuid
+         LEFT JOIN usuarios_equipes ue ON ue.equipe_id = ea.id AND ue.usuario_id = u.id AND ue.ativo = true
+         WHERE u.ativo = true
+           AND u.id <> $6::uuid
+           AND (ea.gestor_id = u.id OR ue.usuario_id IS NOT NULL)`,
+        [
+          ticket.id,
+          `Chamado ${ticket.protocolo} transferido para ${newGroupName}`,
+          `Categoria atualizada para ${newCat.nome}: ${ticket.titulo}`,
+          `/technician/tickets/${ticket.id}`,
+          newCat.grupo_atendimento_id,
+          user.id,
+        ]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO auditoria (usuario_id, acao, entidade, entidade_id, dados_anteriores, dados_novos)
+       VALUES ($1, 'reclassificacao_chamado', 'chamados', $2, $3, $4)`,
+      [
+        user.id,
+        ticket.id,
+        JSON.stringify({
+          categoria_id: ticket.categoria_id,
+          categoria_nome: ticket.categoria_nome,
+          grupo_atendimento_id: ticket.grupo_atendimento_id,
+          tecnico_id: ticket.tecnico_id,
+          status: ticket.status,
+        }),
+        JSON.stringify({
+          categoria_id: newCat.id,
+          categoria_nome: newCat.nome,
+          grupo_atendimento_id: newCat.grupo_atendimento_id,
+          tecnico_id: newTechId,
+          status: newStatus,
+          motivo: motivoLimpo,
+        }),
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    emitQueueUpdated(
+      {
+        action: 'reclassificado',
+        ticketId: ticket.id,
+        grupo_id: newCat.grupo_atendimento_id,
+        grupo_anterior_id: ticket.grupo_atendimento_id,
+        changedDepartment,
+      },
+      { grupoId: newCat.grupo_atendimento_id, userIds: [ticket.solicitante_id, user.id] }
+    );
+    if (changedDepartment && ticket.grupo_atendimento_id) {
+      emitQueueUpdated(
+        {
+          action: 'reclassificado',
+          ticketId: ticket.id,
+          grupo_id: newCat.grupo_atendimento_id,
+          grupo_anterior_id: ticket.grupo_atendimento_id,
+          changedDepartment: true,
+        },
+        { grupoId: ticket.grupo_atendimento_id }
+      );
+    }
+    getSocketIO()?.to(`ticket_${ticket.id}`).emit('new_message', msgRes.rows[0]);
+
+    return res.json({
+      ticket: updatedRes.rows[0],
+      changedDepartment,
+      message: 'Chamado reclassificado com sucesso',
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Erro ao reclassificar chamado:', error);
+    return res.status(500).json({ error: 'Erro ao reclassificar chamado' });
+  } finally {
+    releaseClient();
   }
 }

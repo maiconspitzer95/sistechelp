@@ -107,6 +107,7 @@ export interface Ticket {
   titulo: string;
   descricao: string;
   vnc_ou_ip?: string;
+  area_manutencao?: string | null;
   solucao?: string;
   data_resolucao?: string;
   data_conclusao?: string;
@@ -117,6 +118,40 @@ export interface Ticket {
   mensagens_nao_lidas?: number;
   ultima_mensagem_em?: string;
   tipo_participacao?: string;
+  destaque_tecnico?: boolean;
+  reaberturas_count?: number;
+  ultima_reabertura_em?: string;
+  ultimo_reaberto_por_nome?: string;
+  concluido_por_nome?: string;
+  data_primeira_atribuicao?: string;
+  sla?: {
+    tempo_fila_seg: number;
+    tempo_tecnico_seg: number;
+    tempo_aguardando_solicitante_seg: number;
+    tempo_total_ativo_seg: number;
+    tempo_ate_primeira_atribuicao_seg: number | null;
+    reaberturas_count: number;
+    historico_sla_incompleto: boolean;
+    intervalo_ativo: {
+      tipo: 'fila' | 'tecnico' | 'aguardando_solicitante';
+      inicio: string;
+      tecnico_id: string | null;
+      ciclo: number;
+    } | null;
+    server_now: string;
+  };
+  reaberturas?: Array<{
+    id: string;
+    ciclo: number;
+    usuario_id: string;
+    usuario_nome: string;
+    justificativa: string;
+    tecnico_anterior_nome?: string | null;
+    tecnico_atribuido_nome?: string | null;
+    status_anterior: string;
+    status_novo: string;
+    created_at: string;
+  }>;
   tecnico_atual_nome?: string;
   motivo_transferencia?: string;
   transferido_em?: string;
