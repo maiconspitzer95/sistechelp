@@ -6,10 +6,12 @@ import itemsRouter from './dev.items.js';
 import systemsRouter from './dev.systems.js';
 import reportsRouter from './dev.reports.js';
 import configRouter from './dev.config.js';
+import invitesRouter from './dev.invites.js';
 
 // Módulo Gestão de Desenvolvimento — montado em /api/dev
 const router = Router();
 router.use(authMiddleware);
+router.use(invitesRouter); // convites de reunião: não exige acesso ao módulo
 router.use(projectsRouter);
 router.use(itemsRouter);
 router.use(systemsRouter);

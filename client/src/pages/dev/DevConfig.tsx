@@ -3,7 +3,7 @@ import { Settings2, Save, Plus, RefreshCw } from 'lucide-react';
 import { dev, useDevMeta, invalidateMeta, PageHead, Loading, Denied, ErrorBox } from './devShared';
 
 const PERM_NOMES: Record<string, string> = {
-  visualizar: 'Visualizar o módulo', cadastrar: 'Cadastrar projetos', assumir: 'Assumir projetos da fila', gerenciar: 'Gerenciar projetos sob sua responsabilidade',
+  visualizar: 'Visualizar o módulo', reunioes_convidado: 'Consultar somente as reuniões em que foi convidado (sem acesso ao módulo)', cadastrar: 'Cadastrar projetos', assumir: 'Assumir projetos da fila', gerenciar: 'Gerenciar projetos sob sua responsabilidade',
   participar: 'Participar de projetos', ver_equipe: 'Visualizar projetos da equipe', atribuir: 'Atribuir e transferir responsáveis', aprovar: 'Aprovar e reprovar projetos',
   priorizar: 'Definir prioridade', catalogo: 'Gerenciar catálogo de sistemas', indicadores: 'Visualizar indicadores', exportar: 'Exportar relatórios', configurar: 'Configurar o módulo',
 };

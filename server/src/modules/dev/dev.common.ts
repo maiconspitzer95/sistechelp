@@ -31,6 +31,8 @@ export const PERMISSOES = [
   'visualizar', 'cadastrar', 'assumir', 'gerenciar', 'participar', 'ver_equipe', 'atribuir',
   'aprovar', 'priorizar', 'catalogo', 'indicadores', 'exportar', 'configurar',
 ] as const;
+/** Permissões configuráveis na matriz: as do módulo + consulta restrita às reuniões em que o usuário foi convidado. */
+export const PERMISSOES_CONFIG = [...PERMISSOES, 'reunioes_convidado'] as const;
 export const ETAPAS_FINAIS = ['entregue'];
 export const SITUACOES_ENCERRADAS = ['reprovado', 'cancelado'];
 
@@ -103,7 +105,8 @@ export function ids(v: unknown, label = 'Lista'): string[] {
 let installedCache: { value: boolean; at: number } | null = null;
 export async function isInstalled(): Promise<boolean> {
   if (installedCache && installedCache.value && Date.now() - installedCache.at < 60000) return true;
-  const r = await query("SELECT to_regclass('public.dev_projetos') IS NOT NULL AND to_regprocedure('dev_tem_permissao(uuid,text)') IS NOT NULL AS ok");
+  const r = await query(`SELECT to_regclass('public.dev_projetos') IS NOT NULL AND to_regprocedure('dev_tem_permissao(uuid,text)') IS NOT NULL
+    AND to_regclass('public.dev_reuniao_respostas') IS NOT NULL AS ok`); // v2 (confirmação de presença) também aplicada
   installedCache = { value: Boolean(r.rows[0]?.ok), at: Date.now() };
   return installedCache.value;
 }

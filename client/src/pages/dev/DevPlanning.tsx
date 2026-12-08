@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Navigate } from 'react-router-dom';
 import { Columns3, CalendarDays, Plus, ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import {
   dev, ETAPAS, fmtDate, today, etapaIdx, useDevMeta, PageHead, Loading, Denied, ErrorBox,
@@ -95,7 +95,7 @@ export const DevAgendaPage: React.FC = () => {
   const load = useCallback(() => { dev.get(`/meetings?de=${iso(range[0])}&ate=${iso(range[1])}`).then((r) => setRows(r.meetings)).catch((e) => setError(e.message)); }, [range]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { dev.get('/projects?abertos=true').then((r) => setProjects(r.projects)).catch(() => undefined); }, []);
-  if (meta && !meta.permissions.visualizar) return <Denied />;
+  if (meta && !meta.permissions.visualizar) return <Navigate to="/reunioes" replace />;
   const shift = (n: number) => { const d = new Date(ref); if (view === 'semana') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n); setRef(d); };
   const days: Date[] = [];
   for (let d = new Date(range[0]); d <= range[1]; d.setDate(d.getDate() + 1)) days.push(new Date(d));

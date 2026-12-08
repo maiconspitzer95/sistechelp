@@ -11,6 +11,7 @@ import { storeAttachments, assertActiveUser, touch } from './dev.projects.js';
 import { projectFilters } from './dev.projects.js';
 
 const router = Router();
+const inviteLink = (mid: string) => `/reunioes/${mid}`;
 const link = (pid: string, tab?: string) => `/dev/projetos/${pid}${tab ? '?aba=' + tab : ''}`;
 const REQ_STATUS = ['em_levantamento', 'em_analise', 'validado', 'em_desenvolvimento', 'implementado', 'reprovado'] as const;
 const TASK_STATUS = ['pendente', 'em_andamento', 'bloqueada', 'em_revisao', 'concluida'] as const;
@@ -194,7 +195,8 @@ router.delete('/projects/:id/tasks/:tid', wrap(async (req, res) => {
 // Reuniões (por projeto) e agenda centralizada
 // -----------------------------------------------------------------------------
 const MEETING_SELECT = `SELECT r.*, p.protocolo, p.titulo AS projeto_titulo, u.nome AS criado_por_nome,
-  (SELECT json_agg(json_build_object('id', pu.id, 'nome', pu.nome) ORDER BY pu.nome) FROM dev_reuniao_participantes rp JOIN usuarios pu ON pu.id=rp.usuario_id WHERE rp.reuniao_id=r.id) AS participantes,
+  (SELECT json_agg(json_build_object('id', pu.id, 'nome', pu.nome, 'resposta', rp.resposta, 'respondido_em', rp.respondido_em, 'justificativa', rp.justificativa) ORDER BY pu.nome)
+     FROM dev_reuniao_participantes rp JOIN usuarios pu ON pu.id=rp.usuario_id WHERE rp.reuniao_id=r.id) AS participantes,
   (SELECT json_agg(json_build_object('id', pd.id, 'descricao', pd.descricao, 'responsavel_id', pd.responsavel_id, 'responsavel_nome', ru.nome, 'prazo', pd.prazo, 'tarefa_id', pd.tarefa_id) ORDER BY pd.created_at)
      FROM dev_reuniao_pendencias pd LEFT JOIN usuarios ru ON ru.id=pd.responsavel_id WHERE pd.reuniao_id=r.id) AS pendencias,
   (SELECT json_agg(json_build_object('id', x.id, 'nome_original', x.nome_original)) FROM dev_anexos x WHERE x.entidade='reuniao' AND x.entidade_id=r.id AND x.ativo) AS anexos
@@ -223,10 +225,15 @@ router.get('/meetings', wrap(async (req, res) => {
   res.json({ meetings: rows });
 }));
 
+const hhmm = (v: any, label: string) => (v ? (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d/.test(v) ? v.slice(0, 5) : fail(`${label} inválido`)) : null);
 function meetingFields(b: any) {
+  const hora = hhmm(b.hora, 'Horário de início');
+  const hora_fim = hhmm(b.hora_fim, 'Horário de término');
+  if (hora_fim && !hora) fail('Informe o horário de início para registrar o término previsto');
+  if (hora && hora_fim && hora_fim <= hora) fail('O término previsto deve ser posterior ao início');
   return {
     titulo: text(b.titulo, { required: true, max: 255, label: 'Título' })!, data: date(b.data, 'Data', true)!,
-    hora: b.hora ? (/^\d{2}:\d{2}$/.test(b.hora) ? b.hora : fail('Horário inválido')) : null,
+    hora, hora_fim, observacoes_participantes: text(b.observacoes_participantes, { max: 5000, label: 'Observações aos participantes' }),
     local: text(b.local, { max: 255 }), pauta: text(b.pauta), ata: text(b.ata), decisoes: text(b.decisoes),
     situacao: oneOf(b.situacao, ['agendada', 'realizada', 'cancelada'] as const, 'Situação', 'agendada'),
     proxima_reuniao: b.proxima_reuniao ? (Number.isNaN(Date.parse(b.proxima_reuniao)) ? fail('Próxima reunião inválida') : b.proxima_reuniao) : null,
@@ -268,8 +275,8 @@ router.post('/projects/:id/meetings', devUpload, wrap(async (req, res) => {
     const m = await tx(async (c) => {
       const a = await contrib(req, c, true);
       const f = meetingFields(b);
-      const m = (await c.query(`INSERT INTO dev_reunioes(projeto_id, titulo, data, hora, local, pauta, ata, decisoes, situacao, proxima_reuniao, created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [a.project.id, f.titulo, f.data, f.hora, f.local, f.pauta, f.ata, f.decisoes, f.situacao, f.proxima_reuniao, req.user!.id])).rows[0];
+      const m = (await c.query(`INSERT INTO dev_reunioes(projeto_id, titulo, data, hora, local, pauta, ata, decisoes, situacao, proxima_reuniao, created_by, hora_fim, observacoes_participantes)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`, [a.project.id, f.titulo, f.data, f.hora, f.local, f.pauta, f.ata, f.decisoes, f.situacao, f.proxima_reuniao, req.user!.id, f.hora_fim, f.observacoes_participantes])).rows[0];
       const novos = await saveParticipants(c, m.id, b.participantes);
       await savePending(c, m.id, b.pendencias);
       for (const file of files) {
@@ -277,7 +284,7 @@ router.post('/projects/:id/meetings', devUpload, wrap(async (req, res) => {
           VALUES ($1,'reuniao',$2,'atas',$3,$4,$5,$6,true,$7)`, [a.project.id, m.id, file.originalname.slice(0, 255), path.relative(process.cwd(), file.path), file.mimetype, file.size, req.user!.id]);
       }
       await history(c, a.project.id, req.user!.id, 'reuniao', `${f.situacao === 'realizada' ? 'Reunião registrada' : 'Reunião agendada'}: ${f.titulo} (${f.data}${f.hora ? ' ' + f.hora : ''})`);
-      if (f.situacao === 'agendada') await notify(c, 'reuniao', novos, `Reunião agendada — ${a.project.protocolo}`, `${f.titulo} em ${f.data.split('-').reverse().join('/')}${f.hora ? ' às ' + f.hora : ''}${f.local ? ' — ' + f.local : ''}`, '/dev/agenda', req.user!.id);
+      if (f.situacao === 'agendada') await notify(c, 'reuniao', novos, `Convite para reunião — ${a.project.protocolo}`, `${f.titulo} em ${f.data.split('-').reverse().join('/')}${f.hora ? ' às ' + f.hora : ''}${f.local ? ' — ' + f.local : ''}. Confirme sua presença.`, inviteLink(m.id), req.user!.id);
       await touch(c, a.project.id);
       return m;
     });
@@ -294,8 +301,8 @@ router.put('/projects/:id/meetings/:mid', wrap(async (req, res) => {
     const f = meetingFields(b);
     if (f.situacao === 'cancelada' && old.situacao !== 'cancelada' && !text(b.motivo_cancelamento)) fail('Informe o motivo do cancelamento');
     await c.query(`UPDATE dev_reunioes SET titulo=$2, data=$3, hora=$4, local=$5, pauta=$6, ata=$7, decisoes=$8, situacao=$9, proxima_reuniao=$10,
-      motivo_cancelamento=COALESCE($11, motivo_cancelamento), updated_at=now() WHERE id=$1`,
-      [old.id, f.titulo, f.data, f.hora, f.local, f.pauta, f.ata, f.decisoes, f.situacao, f.proxima_reuniao, text(b.motivo_cancelamento)]);
+      motivo_cancelamento=COALESCE($11, motivo_cancelamento), hora_fim=$12, observacoes_participantes=$13, updated_at=now() WHERE id=$1`,
+      [old.id, f.titulo, f.data, f.hora, f.local, f.pauta, f.ata, f.decisoes, f.situacao, f.proxima_reuniao, text(b.motivo_cancelamento), f.hora_fim, f.observacoes_participantes]);
     const novos = await saveParticipants(c, old.id, b.participantes);
     await savePending(c, old.id, b.pendencias);
     const fmtD = (d: any) => d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
@@ -303,14 +310,18 @@ router.put('/projects/:id/meetings/:mid', wrap(async (req, res) => {
     const todos = (await c.query('SELECT usuario_id FROM dev_reuniao_participantes WHERE reuniao_id=$1', [old.id])).rows.map((r: any) => r.usuario_id);
     if (f.situacao === 'cancelada' && old.situacao !== 'cancelada') {
       await history(c, a.project.id, req.user!.id, 'reuniao', `Reunião cancelada: ${f.titulo}`, { justificativa: text(b.motivo_cancelamento) });
-      await notify(c, 'reuniao', todos, `Reunião cancelada — ${a.project.protocolo}`, f.titulo, '/dev/agenda', req.user!.id);
+      await notify(c, 'reuniao', todos, `Reunião cancelada — ${a.project.protocolo}`, f.titulo, inviteLink(old.id), req.user!.id);
     } else if (reagendada && f.situacao === 'agendada') {
       await history(c, a.project.id, req.user!.id, 'reuniao', `Reunião reagendada: ${f.titulo} de ${fmtD(old.data)} para ${f.data}${f.hora ? ' ' + f.hora : ''}`);
-      await notify(c, 'reuniao', todos, `Reunião reagendada — ${a.project.protocolo}`, `${f.titulo}: nova data ${f.data.split('-').reverse().join('/')}${f.hora ? ' às ' + f.hora : ''}`, '/dev/agenda', req.user!.id);
+      // As respostas valiam para a data anterior: voltam a "Aguardando confirmação" (o histórico das respostas é preservado)
+      const reset = (await c.query(`UPDATE dev_reuniao_participantes SET resposta='aguardando', justificativa=NULL, respondido_em=NULL
+        WHERE reuniao_id=$1 AND resposta <> 'aguardando' RETURNING usuario_id`, [old.id])).rows;
+      for (const r of reset) await c.query(`INSERT INTO dev_reuniao_respostas(reuniao_id, usuario_id, resposta, justificativa) VALUES ($1,$2,'reiniciada','Reunião reagendada')`, [old.id, r.usuario_id]);
+      await notify(c, 'reuniao', todos, `Reunião reagendada — ${a.project.protocolo}`, `${f.titulo}: nova data ${f.data.split('-').reverse().join('/')}${f.hora ? ' às ' + f.hora : ''}. Confirme novamente sua presença.`, inviteLink(old.id), req.user!.id);
     } else if (f.situacao === 'realizada' && old.situacao !== 'realizada') {
       await history(c, a.project.id, req.user!.id, 'reuniao', `Ata registrada: ${f.titulo}`);
     } else if (novos.length && f.situacao === 'agendada') {
-      await notify(c, 'reuniao', novos, `Reunião agendada — ${a.project.protocolo}`, `${f.titulo} em ${f.data.split('-').reverse().join('/')}`, '/dev/agenda', req.user!.id);
+      await notify(c, 'reuniao', novos, `Convite para reunião — ${a.project.protocolo}`, `${f.titulo} em ${f.data.split('-').reverse().join('/')}${f.hora ? ' às ' + f.hora : ''}. Confirme sua presença.`, inviteLink(old.id), req.user!.id);
     }
     await touch(c, a.project.id);
   });

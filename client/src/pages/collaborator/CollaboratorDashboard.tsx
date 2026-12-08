@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { Ticket } from '../../types';
 import { ChipMascot } from '../../components/common/ChipMascot';
+import { UpcomingMeetings } from '../meetings/MeetingInvites';
 import {
   Package,
   Monitor,
@@ -239,6 +240,9 @@ export const CollaboratorDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Próximas reuniões (somente quando houver convites futuros; não ocupa espaço caso contrário) */}
+      <UpcomingMeetings />
 
       {/* Seção 2: Cards de Abertura Rápida */}
       <div>

@@ -51,7 +51,8 @@ const { env } = require('../server/dist/config/env.js');
     const sql = fs.readFileSync(path.join(__dirname, '../server/src/database/desenvolvimento.sql'), 'utf8');
     await db.exec(sql); await db.exec(sql);
     assert.equal((await raw("SELECT count(*)::int n FROM dev_opcoes WHERE grupo='origem'")).rows[0].n, 6);
-    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes")).rows[0].n, 5);
+    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes WHERE permissao <> 'reunioes_convidado'")).rows[0].n, 5);
+    assert.equal((await raw("SELECT count(*)::int n FROM dev_permissoes WHERE permissao = 'reunioes_convidado'")).rows[0].n, 4, 'v2: um perfil = uma concessão, sem duplicar');
     assert.equal((await raw("SELECT count(*)::int n FROM dev_sistemas")).rows[0].n, 0, 'nenhum sistema fictício');
     pass('migration idempotente, sem dados fictícios');
 
@@ -194,7 +195,7 @@ const { env } = require('../server/dist/config/env.js');
     // Reuniões, notificações e pendência -> tarefa
     const mt = await call(other, 'POST', `/projects/${reqPid}/meetings`, { titulo: 'Kickoff', data: '2030-05-10', hora: '14:00', local: 'Sala TI', participantes: [u.colab, u.dev1], pendencias: [{ descricao: 'Enviar layout', responsavel_id: u.dev1 }] });
     assert.equal(mt.status, 201);
-    assert.ok((await raw("SELECT count(*)::int n FROM notificacoes WHERE usuario_id=$1 AND titulo LIKE 'Reunião agendada%'", [u.colab])).rows[0].n >= 1);
+    assert.ok((await raw("SELECT count(*)::int n FROM notificacoes WHERE usuario_id=$1 AND titulo LIKE 'Convite para reunião%' AND link=$2", [u.colab, `/reunioes/${mt.meeting.id}`])).rows[0].n >= 1);
     const pend = (await call(other, 'GET', `/projects/${reqPid}/meetings`)).meetings[0].pendencias[0];
     assert.equal((await call(other, 'POST', `/projects/${reqPid}/meetings/${mt.meeting.id}/pending/${pend.id}/task`)).status, 201);
     assert.equal((await call(other, 'POST', `/projects/${reqPid}/meetings/${mt.meeting.id}/pending/${pend.id}/task`)).status, 409);
@@ -203,6 +204,32 @@ const { env } = require('../server/dist/config/env.js');
     assert.ok((await raw("SELECT count(*)::int n FROM notificacoes WHERE usuario_id=$1 AND titulo LIKE 'Reunião reagendada%'", [u.colab])).rows[0].n >= 1);
     assert.equal((await call(u.dev1, 'GET', '/meetings?de=2030-05-01&ate=2030-05-31')).meetings.length, 1);
     pass('reuniões, reagendamento com notificação, agenda e pendência transformada em tarefa');
+
+    // Convites: acesso restrito à reunião, confirmação de presença e histórico
+    const mid = mt.meeting.id;
+    assert.equal((await call(u.colab, 'GET', `/projects/${reqPid}`)).status, 403, 'convidado não acessa o projeto');
+    assert.equal((await call(u.colab, 'GET', '/meetings')).status, 403, 'convidado não acessa a agenda da equipe');
+    const inv = await call(u.colab, 'GET', `/invites/${mid}`);
+    assert.equal(inv.status, 200); assert.equal(inv.meeting.resposta, 'aguardando');
+    for (const k of ['ata', 'decisoes', 'pendencias', 'participantes', 'prioridade']) assert.equal(k in inv.meeting, false, `não expõe ${k}`);
+    assert.equal((await call(u.tech3, 'GET', `/invites/${mid}`)).status, 404, 'não convidado');
+    assert.equal((await call(u.colab, 'POST', `/invites/${mid}/response`, { resposta: 'recusado' })).status, 400, 'recusa exige motivo');
+    assert.equal((await call(u.colab, 'POST', `/invites/${mid}/response`, { resposta: 'recusado', justificativa: 'Férias' })).status, 200);
+    assert.equal((await call(u.colab, 'POST', `/invites/${mid}/response`, { resposta: 'confirmado' })).status, 200);
+    const inv2 = await call(u.colab, 'GET', `/invites/${mid}`);
+    assert.equal(inv2.meeting.resposta, 'confirmado'); assert.equal(inv2.historico.length, 2);
+    assert.ok((await call(u.colab, 'GET', '/invites')).meetings.some((m) => m.id === mid), 'aparece em próximas reuniões');
+    const team = (await call(other, 'GET', `/projects/${reqPid}/meetings`)).meetings.find((m) => m.id === mid);
+    assert.equal(team.participantes.find((x) => x.id === u.colab).resposta, 'confirmado');
+    assert.equal((await call(other, 'PUT', `/projects/${reqPid}/meetings/${mid}`, { titulo: 'Kickoff', data: '2030-05-13', hora: '15:00', hora_fim: '16:00', participantes: [u.colab, u.dev1], pendencias: [{ id: pend.id, descricao: 'Enviar layout', responsavel_id: u.dev1 }] })).status, 200);
+    const inv3 = await call(u.colab, 'GET', `/invites/${mid}`);
+    assert.equal(inv3.meeting.resposta, 'aguardando', 'reagendar reinicia a resposta'); assert.equal(inv3.historico.length, 3);
+    const pastM = await call(other, 'POST', `/projects/${reqPid}/meetings`, { titulo: 'Passada', data: '2020-01-01', hora: '10:00', participantes: [u.colab] });
+    assert.equal((await call(u.colab, 'POST', `/invites/${pastM.meeting.id}/response`, { resposta: 'confirmado' })).status, 409, 'após o início não altera');
+    await raw("DELETE FROM dev_permissoes WHERE permissao='reunioes_convidado'");
+    assert.equal((await call(u.colab, 'GET', `/invites/${mid}`)).status, 403, 'sem a permissão específica');
+    await raw("INSERT INTO dev_permissoes(perfil_id, permissao) SELECT id, 'reunioes_convidado' FROM perfis");
+    pass('convites de reunião: acesso restrito, confirmação/recusa com motivo, histórico e reagendamento');
 
     // Comunicação: observação interna nunca chega ao solicitante
     await call(other, 'POST', `/projects/${reqPid}/messages`, { conteudo: 'Segredo interno', interna: true });

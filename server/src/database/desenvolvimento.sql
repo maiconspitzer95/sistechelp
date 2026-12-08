@@ -452,3 +452,55 @@ WHERE e.slug = 'ti' AND NOT EXISTS (SELECT 1 FROM sic_migracoes WHERE nome = 'de
 ON CONFLICT DO NOTHING;
 
 INSERT INTO sic_migracoes (nome) VALUES ('desenvolvimento_v1') ON CONFLICT DO NOTHING;
+
+-- =============================================================================
+-- v2 — Agenda de reuniões e confirmação de presença dos participantes
+-- Incremental e idempotente: somente acrescenta colunas, tabela e permissão.
+-- Participantes já convidados ficam "Aguardando confirmação" (nenhuma resposta é inventada).
+-- =============================================================================
+ALTER TABLE dev_reunioes ADD COLUMN IF NOT EXISTS hora_fim time;
+ALTER TABLE dev_reunioes ADD COLUMN IF NOT EXISTS observacoes_participantes text;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'dev_reunioes_hora_fim_check') THEN
+    ALTER TABLE dev_reunioes ADD CONSTRAINT dev_reunioes_hora_fim_check CHECK (hora_fim IS NULL OR hora IS NULL OR hora_fim > hora);
+  END IF;
+END $$;
+
+ALTER TABLE dev_reuniao_participantes ADD COLUMN IF NOT EXISTS resposta text NOT NULL DEFAULT 'aguardando';
+ALTER TABLE dev_reuniao_participantes ADD COLUMN IF NOT EXISTS respondido_em timestamptz;
+ALTER TABLE dev_reuniao_participantes ADD COLUMN IF NOT EXISTS justificativa text;
+ALTER TABLE dev_reuniao_participantes ADD COLUMN IF NOT EXISTS convidado_em timestamptz; -- nulo para convites anteriores a esta versão
+ALTER TABLE dev_reuniao_participantes ALTER COLUMN convidado_em SET DEFAULT now();
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'dev_reuniao_participantes_resposta_check') THEN
+    ALTER TABLE dev_reuniao_participantes ADD CONSTRAINT dev_reuniao_participantes_resposta_check
+      CHECK (resposta IN ('aguardando','confirmado','recusado') AND (resposta <> 'recusado' OR length(trim(coalesce(justificativa,''))) > 0));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS dev_reuniao_part_usuario ON dev_reuniao_participantes(usuario_id);
+
+-- Histórico de todas as respostas (a resposta vigente fica em dev_reuniao_participantes)
+CREATE TABLE IF NOT EXISTS dev_reuniao_respostas (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  reuniao_id uuid NOT NULL REFERENCES dev_reunioes(id) ON DELETE CASCADE,
+  usuario_id uuid NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
+  resposta text NOT NULL CHECK (resposta IN ('confirmado','recusado','reiniciada')),
+  justificativa text CHECK (justificativa IS NULL OR length(justificativa) <= 1000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (resposta <> 'recusado' OR length(trim(coalesce(justificativa,''))) > 0)
+);
+CREATE INDEX IF NOT EXISTS dev_reuniao_resp_reuniao ON dev_reuniao_respostas(reuniao_id, usuario_id, created_at);
+
+-- Nova permissão: consultar somente as reuniões para as quais o usuário foi convidado
+ALTER TABLE dev_permissoes DROP CONSTRAINT IF EXISTS dev_permissoes_permissao_check;
+ALTER TABLE dev_permissoes ADD CONSTRAINT dev_permissoes_permissao_check CHECK (permissao IN (
+  'visualizar','cadastrar','assumir','gerenciar','participar','ver_equipe','atribuir','aprovar','priorizar','catalogo',
+  'indicadores','exportar','configurar','reunioes_convidado'));
+
+-- Concedida inicialmente a todos os perfis (uma única vez; o Master pode revogar na matriz de permissões)
+INSERT INTO dev_permissoes (perfil_id, permissao)
+SELECT pf.id, 'reunioes_convidado' FROM perfis pf
+WHERE NOT EXISTS (SELECT 1 FROM sic_migracoes WHERE nome = 'desenvolvimento_v2_reunioes')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO sic_migracoes (nome) VALUES ('desenvolvimento_v2_reunioes') ON CONFLICT DO NOTHING;

@@ -199,10 +199,10 @@ const RequirementsTab: React.FC<{ project: any; acc: any }> = ({ project, acc })
 export const MeetingForm: React.FC<{ project: { id: string }; initial?: any; defaultDate?: string; onClose: () => void; onDone: () => void }> = ({ project, initial, defaultDate, onClose, onDone }) => {
   const { meta } = useDevMeta();
   const [f, setF] = useState<any>(initial ? {
-    ...initial, data: String(initial.data).slice(0, 10), hora: initial.hora ? String(initial.hora).slice(0, 5) : '', participantes: (initial.participantes || []).map((x: any) => x.id),
+    ...initial, data: String(initial.data).slice(0, 10), hora: initial.hora ? String(initial.hora).slice(0, 5) : '', hora_fim: initial.hora_fim ? String(initial.hora_fim).slice(0, 5) : '', participantes: (initial.participantes || []).map((x: any) => x.id),
     pendencias: (initial.pendencias || []).map((x: any) => ({ ...x, prazo: x.prazo ? String(x.prazo).slice(0, 10) : '', responsavel_id: x.responsavel_id || '' })),
     proxima_reuniao: initial.proxima_reuniao ? String(initial.proxima_reuniao).slice(0, 16) : '',
-  } : { titulo: '', data: defaultDate || today(), hora: '', local: '', pauta: '', ata: '', decisoes: '', situacao: 'agendada', proxima_reuniao: '', participantes: [], pendencias: [] });
+  } : { titulo: '', data: defaultDate || today(), hora: '', hora_fim: '', observacoes_participantes: '', local: '', pauta: '', ata: '', decisoes: '', situacao: 'agendada', proxima_reuniao: '', participantes: [], pendencias: [] });
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const set = (k: string, v: any) => setF({ ...f, [k]: v });
@@ -218,12 +218,14 @@ export const MeetingForm: React.FC<{ project: { id: string }; initial?: any; def
       }}>
         <label className="full">Título<input required value={f.titulo} onChange={(e) => set('titulo', e.target.value)} /></label>
         <label>Data<input type="date" required value={f.data} onChange={(e) => set('data', e.target.value)} /></label>
-        <label>Horário<input type="time" value={f.hora} onChange={(e) => set('hora', e.target.value)} /></label>
+        <label>Horário de início<input type="time" value={f.hora} onChange={(e) => set('hora', e.target.value)} /></label>
+        <label>Término previsto<input type="time" value={f.hora_fim || ''} min={f.hora || undefined} onChange={(e) => set('hora_fim', e.target.value)} /></label>
         <label>Local ou link<input value={f.local || ''} onChange={(e) => set('local', e.target.value)} /></label>
         <label>Situação<select value={f.situacao} onChange={(e) => set('situacao', e.target.value)}><option value="agendada">Agendada</option><option value="realizada">Realizada</option><option value="cancelada">Cancelada</option></select></label>
         {f.situacao === 'cancelada' && initial?.situacao !== 'cancelada' && <label className="full">Motivo do cancelamento<input required value={f.motivo_cancelamento || ''} onChange={(e) => set('motivo_cancelamento', e.target.value)} /></label>}
         <div className="full"><MultiPick label="Participantes" items={meta?.users || []} value={f.participantes} onChange={(v) => set('participantes', v)} /></div>
         <label className="full">Pauta<textarea rows={2} value={f.pauta || ''} onChange={(e) => set('pauta', e.target.value)} /></label>
+        <label className="full">Observações aos participantes <span className="dev-small">(visíveis aos convidados)</span><textarea rows={2} value={f.observacoes_participantes || ''} onChange={(e) => set('observacoes_participantes', e.target.value)} /></label>
         <label className="full">Ata / resumo<textarea rows={4} value={f.ata || ''} onChange={(e) => set('ata', e.target.value)} /></label>
         <label className="full">Decisões tomadas<textarea rows={2} value={f.decisoes || ''} onChange={(e) => set('decisoes', e.target.value)} /></label>
         <div className="full"><h3 className="dev-small mb-1">Pendências</h3>
@@ -245,6 +247,24 @@ export const MeetingForm: React.FC<{ project: { id: string }; initial?: any; def
   );
 };
 
+const RESP_LABEL: Record<string, [string, string]> = { aguardando: ['Aguardando confirmação', 'b-etapa'], confirmado: ['Confirmado', 'b-entregue'], recusado: ['Recusado', 'b-sit-cancelado'] };
+/** Situação de presença de cada convidado (a leitura da notificação não conta como confirmação). */
+export const Attendance: React.FC<{ list?: any[] }> = ({ list }) => {
+  const rows = list || [];
+  if (!rows.length) return <p className="dev-small">Participantes: —</p>;
+  const count = (r: string) => rows.filter((x) => (x.resposta || 'aguardando') === r).length;
+  return (
+    <div className="mt-1">
+      <p className="dev-small">Participantes: {count('confirmado')} confirmado(s) · {count('recusado')} recusado(s) · {count('aguardando')} aguardando</p>
+      <div className="flex flex-wrap gap-1 mt-1">{rows.map((x) => {
+        const [label, cls] = RESP_LABEL[x.resposta || 'aguardando'];
+        return <span key={x.id} className={`dev-badge ${cls}`} title={`${label}${x.respondido_em ? ' em ' + fmtDateTime(x.respondido_em) : ''}${x.justificativa ? ' — ' + x.justificativa : ''}`}>{x.nome}: {label}{x.justificativa ? ' ⓘ' : ''}</span>;
+      })}</div>
+      {rows.filter((x) => x.resposta === 'recusado' && x.justificativa).map((x) => <p key={x.id} className="dev-small mt-1">• {x.nome} não poderá participar: {x.justificativa}</p>)}
+    </div>
+  );
+};
+
 const MeetingsTab: React.FC<{ project: any; acc: any }> = ({ project, acc }) => {
   const [rows, setRows] = useState<any[] | null>(null);
   const [form, setForm] = useState<any>(null);
@@ -259,9 +279,10 @@ const MeetingsTab: React.FC<{ project: any; acc: any }> = ({ project, acc }) => 
       {!rows ? <Loading /> : rows.map((m) => (
         <div key={m.id} className="dev-panel" style={{ background: 'rgba(15,23,42,.35)' }}>
           <h3 className="flex items-center gap-2 flex-wrap"><b>{m.titulo}</b><span className={`dev-badge ${m.situacao === 'realizada' ? 'b-entregue' : m.situacao === 'cancelada' ? 'b-sit-cancelado' : 'b-etapa'}`}>{m.situacao}</span>
-            <span className="dev-small">{fmtDate(m.data)} {m.hora ? String(m.hora).slice(0, 5) : ''} {m.local ? `· ${m.local}` : ''}</span>
+            <span className="dev-small">{fmtDate(m.data)} {m.hora ? String(m.hora).slice(0, 5) : ''}{m.hora_fim ? `–${String(m.hora_fim).slice(0, 5)}` : ''} {m.local ? `· ${m.local}` : ''}</span>
             {acc.canContribute && <button className="dev-btn sec sm ml-auto" onClick={() => setForm(m)}>Editar</button>}</h3>
-          <p className="dev-small">Participantes: {(m.participantes || []).map((x: any) => x.nome).join(', ') || '—'}</p>
+          <Attendance list={m.participantes} />
+          {m.observacoes_participantes && <p className="dev-text mt-1"><b>Observações aos participantes:</b> {m.observacoes_participantes}</p>}
           {m.pauta && <p className="dev-text mt-1"><b>Pauta:</b> {m.pauta}</p>}
           {m.ata && <p className="dev-text mt-1"><b>Ata:</b> {m.ata}</p>}
           {m.decisoes && <p className="dev-text mt-1"><b>Decisões:</b> {m.decisoes}</p>}

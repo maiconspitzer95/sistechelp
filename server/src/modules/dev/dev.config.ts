@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { query } from '../../config/database.js';
 import { AuthRequest } from '../../middlewares/auth.js';
-import { PERMISSOES, fail, wrap, tx, id, optId, text, oneOf, requireInstalled, getPerms } from './dev.common.js';
+import { PERMISSOES_CONFIG, fail, wrap, tx, id, optId, text, oneOf, requireInstalled, getPerms } from './dev.common.js';
 import { importNovoSoftwareTickets } from './dev.import.js';
 
 const router = Router();
@@ -32,7 +32,7 @@ router.get('/config', wrap(async (req, res) => {
   ]);
   const grantUsers = (await query('SELECT DISTINCT u.id, u.nome FROM dev_permissoes p JOIN usuarios u ON u.id=p.usuario_id ORDER BY u.nome')).rows;
   res.json({
-    permissions: PERMISSOES, grants: grants.rows, profiles: profiles.rows, sectors: sectors.rows, groups: groups.rows, grantUsers,
+    permissions: PERMISSOES_CONFIG, grants: grants.rows, profiles: profiles.rows, sectors: sectors.rows, groups: groups.rows, grantUsers,
     team: team.rows, options: options.rows, matrix: matrix.rows[0]?.valor, notifications: notif.rows[0]?.valor,
   });
 }));
@@ -42,7 +42,7 @@ router.put('/config/permissions', wrap(async (req, res) => {
   const list = req.body?.grants;
   if (!Array.isArray(list) || list.length > 10000) fail('Permissões inválidas');
   const grants = list.map((g: any) => {
-    const permissao = oneOf(g.permissao, PERMISSOES, 'Permissão');
+    const permissao = oneOf(g.permissao, PERMISSOES_CONFIG, 'Permissão');
     const keys = ['usuario_id', 'perfil_id', 'setor_id', 'grupo_id'].filter((k) => g[k]);
     if (keys.length !== 1) fail('Cada permissão deve indicar exatamente um usuário, perfil, setor ou grupo');
     return { permissao, key: keys[0], value: id(g[keys[0]]) };

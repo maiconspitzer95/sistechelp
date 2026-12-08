@@ -27,6 +27,7 @@ import { DevKanbanPage, DevAgendaPage } from './pages/dev/DevPlanning';
 import { DevHoursPage, DevSystemsPage, DevSystemPage, DevIndicatorsPage } from './pages/dev/DevCatalog';
 import { DevConfigPage } from './pages/dev/DevConfig';
 import { MyDevRequestsPage, DevRequestDetailPage } from './pages/dev/DevRequests';
+import { MyMeetingsPage, MeetingInvitePage } from './pages/meetings/MeetingInvites';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -106,6 +107,8 @@ export function App() {
             <Route path="dev/config" element={<DevConfigPage />} />
             <Route path="collaborator/dev-requests" element={<MyDevRequestsPage />} />
             <Route path="collaborator/dev-requests/:id" element={<DevRequestDetailPage />} />
+            <Route path="reunioes" element={<MyMeetingsPage />} />
+            <Route path="reunioes/:id" element={<MeetingInvitePage />} />
 
             {/* Administração */}
             <Route path="admin/users" element={<UsersManagementPage />} />

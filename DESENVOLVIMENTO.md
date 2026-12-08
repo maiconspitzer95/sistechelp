@@ -31,6 +31,31 @@ Este documento descreve o módulo **Desenvolvimento** do SIC: funcionalidades, b
 - O colaborador acompanha em `/collaborator/dev-requests` (“Minhas Solicitações de Desenvolvimento”). Lá ele vê a etapa, conversa com a equipe e envia anexos.
 - Os links para essa tela aparecem no portal e em “Meus Chamados”.
 
+**Reuniões e confirmação de presença (convidados)**
+- Ao ser incluído como participante de uma reunião agendada, o usuário recebe a notificação “Convite para reunião”, que abre `/reunioes/:id`. Notificações de reagendamento e cancelamento abrem a mesma tela.
+- `/reunioes/:id` mostra apenas os dados destinados aos participantes:
+  - título, projeto e protocolo;
+  - data, horário de início e término previsto (quando informado);
+  - local, organizador, pauta e observações aos participantes;
+  - a situação da confirmação.
+  Não mostra ata, decisões, pendências, requisitos, tarefas, prioridade nem observações internas.
+- **Confirmação de presença:**
+  - Os botões são **Confirmar presença** e **Não poderei participar**. A recusa exige um motivo.
+  - Cada resposta grava o usuário, a data/hora e a situação (Confirmado ou Recusado).
+  - A resposta pode ser alterada até o início da reunião. Sem horário definido, o limite é o fim do dia da reunião.
+  - Todas as respostas ficam no histórico (`dev_reuniao_respostas`) e no histórico do projeto.
+  - Ler a notificação não conta como confirmação. A situação inicial é **Aguardando confirmação**.
+- **Avisos ao organizador:** ele é avisado das recusas e das mudanças de resposta.
+- **Visão da equipe:** a equipe vê, na aba Reuniões do projeto, a situação de cada participante e o motivo das recusas.
+- **Reagendamento:** se a data ou o horário mudar, as respostas voltam para “Aguardando confirmação”, porque valiam para o horário anterior. O histórico registra a reinicialização, e os convidados são avisados para confirmar de novo.
+- **Página principal do colaborador:**
+  - A seção **Próximas reuniões** fica logo abaixo do banner do CHIP.
+  - Ela só aparece quando há reuniões futuras e não ocupa espaço quando não há.
+  - Os cards seguem a ordem de data e horário. Cada um mostra contagem regressiva, situação, botão de detalhes e botões de resposta.
+  - A reunião continua visível até o término previsto (ou até o fim do dia, quando não há término), mesmo se a participação foi recusada.
+  - O link “Ver todas” abre `/reunioes` (“Minhas reuniões”).
+- **Notificações antigas:** as notificações enviadas antes desta versão apontavam para `/dev/agenda`. Quem não tem acesso ao módulo agora é redirecionado para `/reunioes`.
+
 **Regras principais**
 - Protocolo `DEV-000001`, gerado por sequência no banco: é único mesmo com requisições simultâneas.
 - **Etapas:** Solicitação recebida → Análise inicial → Levantamento de requisitos → Análise de viabilidade → Aguardando aprovação → Backlog → Em desenvolvimento → Testes e homologação → Implantação → Entregue.
@@ -73,12 +98,17 @@ As permissões são verificadas **no backend** em todas as rotas. O menu apenas 
 | `indicadores` | Visualizar indicadores e relatórios |
 | `exportar` | Exportar PDF e Excel |
 | `configurar` | Configurar o módulo |
+| `reunioes_convidado` | Consultar **somente** as reuniões para as quais foi convidado e responder ao convite. Não dá acesso ao módulo nem ao projeto |
 
 - **Master:** acesso total, sempre.
 - **Gestor** vinculado ao grupo de atendimento da T.I. (`equipes_atendimento.slug = 'ti'`): acesso gerencial completo, exceto `configurar`.
 - **Demais usuários:** recebem a soma das permissões concedidas por **usuário, perfil, setor e grupo de atendimento**. A matriz fica em Configurações → Permissões, e as alterações são auditadas em `auditoria`.
 - **Padrão inicial:** somente na primeira instalação, o grupo de atendimento da T.I. recebe `visualizar`, `cadastrar`, `assumir`, `gerenciar` e `participar`.
 - Colaboradores sem perfil técnico que recebam `visualizar` passam a ver o menu lateral com a seção DESENVOLVIMENTO.
+- **`reunioes_convidado` (v2):**
+  - Concedida automaticamente a todos os perfis, uma única vez, na aplicação da v2. Pode ser revogada na matriz.
+  - O backend (`/api/dev/invites`) exige essa permissão (ou `visualizar`) **e** que o usuário seja participante da reunião.
+  - Para quem não foi convidado, a resposta é 404, sem revelar a reunião.
 
 ---
 
@@ -96,11 +126,16 @@ Arquivo: `server/src/database/desenvolvimento.sql`. A migration é incremental, 
 | `dev_projetos`, `dev_projeto_setores`, `dev_projeto_equipe` | Projetos e equipe (histórico preservado com `ativo=false`) |
 | `dev_historico`, `dev_intervalos` | Histórico e tempos por etapa, situação e período sem responsável |
 | `dev_requisitos`, `dev_tarefas`, `dev_tarefa_dependencias`, `dev_tarefa_checklist` | Requisitos e tarefas |
-| `dev_reunioes`, `dev_reuniao_participantes`, `dev_reuniao_pendencias` | Reuniões |
+| `dev_reunioes`, `dev_reuniao_participantes`, `dev_reuniao_pendencias` | Reuniões. Na v2: `hora_fim` e `observacoes_participantes` na reunião; `resposta`, `respondido_em`, `justificativa` e `convidado_em` no participante |
+| `dev_reuniao_respostas` (v2) | Histórico de todas as respostas aos convites (confirmado, recusado, reiniciada) |
 | `dev_mensagens`, `dev_anexos`, `dev_entregas`, `dev_avaliacoes_prioridade`, `dev_horas`, `dev_notificacoes_enviadas` | Comunicação, documentos, versões, prioridade, horas e controle de avisos |
 
 - **Função de permissão:** `dev_tem_permissao(usuario uuid, permissao text)`.
 - **Chaves em `configuracoes`:** `dev_prioridade_matriz` e `dev_notificacoes`.
+- **Versões aplicadas** (`sic_migracoes`): `desenvolvimento_v1` e `desenvolvimento_v2_reunioes`.
+  - A v2 está no mesmo arquivo e roda com o mesmo `npm run dev:migrate`.
+  - Ela só acrescenta colunas, uma tabela e a nova permissão.
+  - Os convites anteriores ficam “Aguardando confirmação” e nenhuma resposta é inventada.
 
 ### Integração dos chamados “Novo Software”
 O script de migração (e o botão em Configurações → Integração) converte os chamados existentes da categoria `novo-programa` em projetos:
@@ -140,6 +175,7 @@ Os arquivos de migration (`server/src/database/desenvolvimento.sql`, `scripts/mi
 - **Portal do colaborador:** `GET /requests/meta`, `POST /requests`, `GET /requests/mine`, `GET /requests/:id`, `POST /requests/:id/messages`.
 - **Configuração:** `GET /config`, `PUT /config/permissions|team|matrix|notifications`, `POST|PUT /config/options`, `POST /config/import-tickets`.
 - **Apoio:** `GET /meta`, `GET /permissions`, `GET /tickets/:chamadoId/link`.
+- **Convites de reunião (sem acesso ao módulo):** `GET /invites?escopo=proximas|todas`, `GET /invites/:id`, `POST /invites/:id/response` com `{ resposta: 'confirmado'|'recusado', justificativa }`.
 
 Se a migration ainda não foi aplicada, as rotas respondem **503** com uma orientação, e o menu DESENVOLVIMENTO não aparece. O restante do SIC continua funcionando normalmente.
 
@@ -188,7 +224,7 @@ Valide também `http://IP-DO-SERVIDOR:5002/api/health`.
 npm run dev:test
 ```
 
-O comando roda 22 grupos de cenários em banco isolado (PGlite em memória). Não toca o banco real.
+O comando roda 23 grupos de cenários em banco isolado (PGlite em memória). Não toca o banco real.
 
 ```powershell
 npm run stock:test:v2
@@ -244,7 +280,7 @@ Os arquivos `.dump` ficam em `backups\` e são ignorados pelo Git (`.gitignore`)
 
 - **Build:** `tsc` do servidor e `tsc -b && vite build` do cliente concluídos sem erros.
 - **Testes:**
-  - `npm run dev:test`: 22 grupos aprovados (permissões, concorrência de protocolo e de “assumir”, fluxo de etapas, tempos, tarefas, reuniões, anexos, prioridade, relatórios, notificações, integração de chamados e preservação do Atendimento).
+  - `npm run dev:test`: 23 grupos aprovados (o 23º cobre os convites de reunião) (permissões, concorrência de protocolo e de “assumir”, fluxo de etapas, tempos, tarefas, reuniões, anexos, prioridade, relatórios, notificações, integração de chamados e preservação do Atendimento).
   - Regressão do Estoque: 28 + 14 cenários aprovados.
 - **Migração no banco local:** contagens idênticas antes e depois. Uma segunda execução não duplicou nada. O chamado original continuou com status `aberto`.
 - **Smoke test da API** em porta separada:
