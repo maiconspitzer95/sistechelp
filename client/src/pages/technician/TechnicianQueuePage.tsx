@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { Ticket, Category, Sector, Group } from '../../types';
+import { MeetingSupportBadge, meetingRowClass } from '../../components/common/MeetingSupport';
 import {
   Inbox,
   UserCheck,
@@ -91,7 +92,7 @@ export const TechnicianQueuePage: React.FC = () => {
   const loadAuxData = useCallback(async () => {
     try {
       const [catsRes, sectsRes, techsRes] = await Promise.all([
-        api.getCategories(),
+        api.getCategories(true),
         api.getSectors(true),
         api.getTechnicians(),
       ]);
@@ -822,6 +823,7 @@ export const TechnicianQueuePage: React.FC = () => {
               <option value="antigos">Mais antigos</option>
               <option value="prioridade">Prioridade (Urgente 1º)</option>
               <option value="sla">Prazo SLA</option>
+              <option value="reuniao">Horário de suporte a reuniões</option>
             </select>
           </div>
         </div>
@@ -895,7 +897,7 @@ export const TechnicianQueuePage: React.FC = () => {
                       key={t.id}
                       className={`group hover:bg-blue-50/40 transition-colors ${
                         isUrgent ? 'bg-rose-50/25' : ''
-                      }`}
+                      } ${meetingRowClass(t)}`}
                     >
                       {/* Protocolo */}
                       <td className="py-3 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
@@ -921,6 +923,7 @@ export const TechnicianQueuePage: React.FC = () => {
                             </span>
                           )}
                         </div>
+                        <MeetingSupportBadge ticket={t} />
                       </td>
 
                       {/* Solicitante / Setor */}

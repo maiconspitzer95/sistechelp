@@ -1,14 +1,19 @@
 import { Request, Response } from 'express';
 import { query } from '../../config/database.js';
+import { temIntegracaoAgendamento } from '../../utils/schemaFeatures.js';
 
 export async function listCategories(req: Request, res: Response) {
   try {
+    // Categorias de uso interno (ex.: "Suporte a reuniões", aberta só pela integração com o Agendamento de Salas)
+    // não aparecem para abertura de chamados; filtros da fila e telas administrativas pedem incluir_internas=true.
+    const incluirInternas = req.query.incluir_internas === 'true';
+    const integracao = await temIntegracaoAgendamento();
     const catSql = `
-      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo, c.grupo_atendimento_id,
+      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo, c.grupo_atendimento_id${integracao ? ', c.uso_interno' : ''},
              s.id as setor_id, s.nome as setor_nome
       FROM categorias c
       LEFT JOIN setores s ON s.id = c.setor_responsavel_id
-      WHERE c.ativo = true
+      WHERE c.ativo = true ${integracao && !incluirInternas ? 'AND c.uso_interno = false' : ''}
       ORDER BY c.ordem ASC, c.nome ASC
     `;
     const categories = (await query(catSql)).rows;
@@ -46,12 +51,13 @@ export async function listCategories(req: Request, res: Response) {
 export async function getCategoryBySlug(req: Request, res: Response) {
   try {
     const { slug } = req.params;
+    const integracao = await temIntegracaoAgendamento();
     const catRes = await query(
       `SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ativo, c.grupo_atendimento_id,
               s.id as setor_id, s.nome as setor_nome
        FROM categorias c
        LEFT JOIN setores s ON s.id = c.setor_responsavel_id
-       WHERE c.slug = $1 AND c.ativo = true`,
+       WHERE c.slug = $1 AND c.ativo = true${integracao ? ' AND c.uso_interno = false' : ''}`,
       [slug]
     );
 

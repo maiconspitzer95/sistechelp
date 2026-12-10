@@ -23,6 +23,7 @@ import groupsRoutes from './modules/groups/groups.routes.js';
 import formsRoutes from './modules/forms/forms.routes.js';
 import extensionsRoutes from './modules/extensions/extensions.routes.js';
 import devRoutes from './modules/dev/dev.routes.js';
+import agendamentoIntegracaoRoutes from './modules/integracoes/agendamento.routes.js';
 
 export const app = express();
 export const server = http.createServer(app);
@@ -89,6 +90,7 @@ app.use('/api/groups', groupsRoutes);
 app.use('/api/forms', formsRoutes);
 app.use('/api/extensions', extensionsRoutes);
 app.use('/api/dev', devRoutes);
+app.use('/api/integracoes/agendamento', agendamentoIntegracaoRoutes);
 
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 app.use('/api', (req, res) => {

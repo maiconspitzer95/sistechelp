@@ -9,6 +9,19 @@ import { generateProtocol } from '../../utils/protocol.js';
 import { logAudit } from '../../utils/audit.js';
 import { getSocketIO, emitQueueUpdated } from '../../config/socket.js';
 import { getUserGroupPermissions } from '../groups/groups.controller.js';
+import { temIntegracaoAgendamento } from '../../utils/schemaFeatures.js';
+
+// Trechos de SQL com os dados de reunião (Agendamento de Salas), usados somente após a migration da integração
+const REUNIAO_JOIN = 'LEFT JOIN chamados_agendamento cag ON cag.chamado_id = c.id';
+const REUNIAO_CAMPOS_LISTA = `cag.suporte_previsto_para as reuniao_suporte_previsto_para, cag.reuniao_inicio, cag.reuniao_fim,
+             cag.sala as reuniao_sala, cag.setor as reuniao_setor, cag.responsavel as reuniao_responsavel,
+             cag.status_reserva as reuniao_status_reserva, cag.chave_origem as reuniao_chave_origem,`;
+const REUNIAO_CAMPOS_DETALHE = `,
+             cag.suporte_previsto_para as reuniao_suporte_previsto_para, cag.reuniao_inicio, cag.reuniao_fim,
+             cag.sala as reuniao_sala, cag.setor as reuniao_setor, cag.responsavel as reuniao_responsavel,
+             cag.pauta as reuniao_pauta, cag.suporte_descricao as reuniao_suporte_descricao,
+             cag.status_reserva as reuniao_status_reserva, cag.chave_origem as reuniao_chave_origem,
+             cag.antecedencia_minutos as reuniao_antecedencia_minutos, cag.suporte_solicitado as reuniao_suporte_solicitado`;
 
 function canAccessStaffQueue(user: { perfil_codigo: string; pode_atender: boolean }): boolean {
   return (
@@ -122,6 +135,7 @@ export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
     }
 
     const isHistorico = aba === 'historico';
+    const reuniao = await temIntegracaoAgendamento();
     const pageNum = Math.max(1, parseInt(String(page)) || 1);
     const limitNum = Math.max(1, Math.min(100, parseInt(String(limit)) || 15));
     const offset = (pageNum - 1) * limitNum;
@@ -135,6 +149,7 @@ export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
+      ${reuniao ? REUNIAO_JOIN : ''}
       WHERE 1=1
     `;
 
@@ -216,6 +231,7 @@ export async function getMyAssignedTickets(req: AuthRequest, res: Response) {
              sol.id as solicitante_id, sol.nome as solicitante_nome, sol.re as solicitante_re,
              setor_sol.id as setor_solicitante_id, setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
              tec.id as tecnico_id, tec.nome as tecnico_nome,
+             ${reuniao ? REUNIAO_CAMPOS_LISTA : ''}
              (SELECT COUNT(*) FROM mensagens_chamados m WHERE m.chamado_id = c.id) as total_mensagens,
              (SELECT COUNT(*) FROM mensagens_chamados m WHERE m.chamado_id = c.id AND m.lida = false AND m.autor_id != $1) as mensagens_nao_lidas,
              (SELECT MAX(created_at) FROM mensagens_chamados m WHERE m.chamado_id = c.id) as ultima_mensagem_em,
@@ -264,6 +280,7 @@ export async function listTickets(req: AuthRequest, res: Response) {
       limit = '15',
     } = req.query;
     const user = req.user!;
+    const reuniao = await temIntegracaoAgendamento();
 
     const pageNum = Math.max(1, parseInt(String(page)) || 1);
     const limitNum = Math.max(1, Math.min(100, parseInt(String(limit)) || 15));
@@ -278,6 +295,7 @@ export async function listTickets(req: AuthRequest, res: Response) {
       LEFT JOIN setores setor_sol ON setor_sol.id = c.setor_solicitante_id
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
+      ${reuniao ? REUNIAO_JOIN : ''}
       WHERE 1=1
     `;
 
@@ -377,6 +395,8 @@ export async function listTickets(req: AuthRequest, res: Response) {
       `;
     } else if (sort === 'sla') {
       orderBy = 'c.prazo_limite ASC NULLS LAST, c.created_at DESC';
+    } else if (sort === 'reuniao' && reuniao) {
+      orderBy = 'cag.suporte_previsto_para ASC NULLS LAST, c.created_at DESC';
     } else if (sort === 'antigos') {
       orderBy = 'c.created_at ASC';
     } else {
@@ -395,6 +415,7 @@ export async function listTickets(req: AuthRequest, res: Response) {
              sol.id as solicitante_id, sol.nome as solicitante_nome, sol.re as solicitante_re,
              setor_sol.id as setor_solicitante_id, setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
              tec.id as tecnico_id, tec.nome as tecnico_nome,
+             ${reuniao ? REUNIAO_CAMPOS_LISTA : ''}
              (SELECT COUNT(*) FROM mensagens_chamados m WHERE m.chamado_id = c.id) as total_mensagens,
              (SELECT COUNT(*) FROM mensagens_chamados m WHERE m.chamado_id = c.id AND m.lida = false AND m.autor_id != $${unreadParamIndex}) as mensagens_nao_lidas,
              (SELECT MAX(created_at) FROM mensagens_chamados m WHERE m.chamado_id = c.id) as ultima_mensagem_em
@@ -422,6 +443,7 @@ export async function listTickets(req: AuthRequest, res: Response) {
 export async function getTicket(req: AuthRequest, res: Response) {
   try {
     const { id } = req.params;
+    const reuniao = await temIntegracaoAgendamento();
     const user = req.user!;
 
     const sql = `
@@ -431,7 +453,7 @@ export async function getTicket(req: AuthRequest, res: Response) {
              sol.nome as solicitante_nome, sol.re as solicitante_re, sol.email as solicitante_email, sol.cargo as solicitante_cargo,
              setor_sol.nome as setor_solicitante_nome, setor_sol.sigla as setor_solicitante_sigla,
              tec.nome as tecnico_nome, tec.email as tecnico_email, tec.cargo as tecnico_cargo,
-             rf.dados as formulario_dados, rf.colaboradores_acesso
+             rf.dados as formulario_dados, rf.colaboradores_acesso${reuniao ? REUNIAO_CAMPOS_DETALHE : ''}
       FROM chamados c
       JOIN categorias cat ON cat.id = c.categoria_id
       JOIN usuarios sol ON sol.id = c.solicitante_id
@@ -439,6 +461,7 @@ export async function getTicket(req: AuthRequest, res: Response) {
       LEFT JOIN usuarios tec ON tec.id = c.tecnico_id
       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
       LEFT JOIN respostas_formulario rf ON rf.chamado_id = c.id
+      ${reuniao ? REUNIAO_JOIN : ''}
       WHERE c.id::text = $1 OR c.protocolo = $1
     `;
     const result = await query(sql, [id]);
@@ -557,7 +580,7 @@ export async function createTicket(req: AuthRequest, res: Response) {
 
     // Buscar SLA, setor e GRUPO RESPONSÁVEL configurado no PostgreSQL para esta categoria
     const catRes = await query(`
-      SELECT c.id, c.slug, c.sla_horas, c.setor_responsavel_id, c.grupo_atendimento_id, ea.nome as grupo_nome
+      SELECT c.id, c.slug, c.sla_horas, c.setor_responsavel_id, c.grupo_atendimento_id${(await temIntegracaoAgendamento()) ? ', c.uso_interno' : ''}, ea.nome as grupo_nome
       FROM categorias c
       LEFT JOIN equipes_atendimento ea ON ea.id = c.grupo_atendimento_id
       WHERE c.id = $1
@@ -568,6 +591,11 @@ export async function createTicket(req: AuthRequest, res: Response) {
       return res.status(400).json({ error: 'Categoria inválida' });
     }
     const cat = catRes.rows[0];
+
+    if (cat.uso_interno) {
+      cleanupUploadedFiles(files);
+      return res.status(400).json({ error: 'Esta categoria é aberta automaticamente por integração e não aceita abertura manual' });
+    }
 
     if (!cat.grupo_atendimento_id) {
       cleanupUploadedFiles(files);

@@ -1,5 +1,6 @@
 import { OrderDelivery } from '../stock/OrderForm';
 import { DevTicketLink } from '../dev/DevTicketLink';
+import { MeetingSupportCard } from '../../components/common/MeetingSupport';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -488,6 +489,9 @@ export const TicketDetailPage: React.FC = () => {
 
         {/* Coluna Lateral: Detalhes, Respostas do Formulário e Histórico (1 Coluna) */}
         <div className="space-y-4">
+          {/* Dados do agendamento (OS de Suporte a reuniões aberta pelo Agendamento de Salas) */}
+          <MeetingSupportCard ticket={ticket} />
+
           {/* Card de Informações do Chamado */}
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">

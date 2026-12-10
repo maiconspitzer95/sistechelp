@@ -54,7 +54,8 @@ export const api = {
     apiRequest(`/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ novaSenha }) }),
 
   // Categorias & Chamados
-  getCategories: () => apiRequest('/tickets/categories'),
+  // incluirInternas: inclui categorias de uso interno (ex.: Suporte a reuniões) em filtros e telas administrativas
+  getCategories: (incluirInternas = false) => apiRequest(`/tickets/categories${incluirInternas ? '?incluir_internas=true' : ''}`),
   getCategoryBySlug: (slug: string) => apiRequest(`/tickets/categories/${slug}`),
   getTickets: (queryString = '') => apiRequest(`/tickets${queryString}`),
   getQueueStats: (queryString = '') => apiRequest(`/tickets/queue-stats${queryString}`),

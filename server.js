@@ -136,6 +136,8 @@ try {
   app.use('/api/forms', formsRoutes);
   app.use('/api/extensions', extensionsRoutes);
   app.use('/api/dev', require('./server/dist/modules/dev/dev.routes.js').default);
+  // Integração interna (backend a backend) com o Sistema de Agendamento de Salas
+  app.use('/api/integracoes/agendamento', require('./server/dist/modules/integracoes/agendamento.routes.js').default);
 } catch (routeErr) {
   console.error('❌ Erro ao carregar rotas da API:', routeErr.message);
 }

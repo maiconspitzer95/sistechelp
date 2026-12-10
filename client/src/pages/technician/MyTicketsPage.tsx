@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { Ticket } from '../../types';
+import { MeetingSupportBadge } from '../../components/common/MeetingSupport';
 import {
   UserCheck,
   Clock,
@@ -496,6 +497,7 @@ export const MyTicketsPage: React.FC = () => {
                             </span>
                           )}
                         </div>
+                        <MeetingSupportBadge ticket={t} />
                       </td>
 
                       {/* Solicitante / Setor */}

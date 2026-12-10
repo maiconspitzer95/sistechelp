@@ -65,7 +65,7 @@ export const GroupsManagementPage: React.FC = () => {
       const [grpRes, secRes, catRes, usrRes] = await Promise.all([
         api.getGroups(),
         api.getSectors(true),
-        api.getCategories(),
+        api.getCategories(true),
         api.getUsers('?limit=100'),
       ]);
 

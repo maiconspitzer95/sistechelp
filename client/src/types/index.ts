@@ -129,6 +129,19 @@ export interface Ticket {
   }>;
   historico?: TicketHistoryEvent[];
   anexos?: TicketAttachment[];
+  // Suporte a reuniões (integração com o Sistema de Agendamento de Salas)
+  reuniao_suporte_previsto_para?: string | null;
+  reuniao_inicio?: string | null;
+  reuniao_fim?: string | null;
+  reuniao_sala?: string | null;
+  reuniao_setor?: string | null;
+  reuniao_responsavel?: string | null;
+  reuniao_pauta?: string | null;
+  reuniao_suporte_descricao?: string | null;
+  reuniao_status_reserva?: string | null;
+  reuniao_chave_origem?: string | null;
+  reuniao_antecedencia_minutos?: number | null;
+  reuniao_suporte_solicitado?: boolean | null;
   avaliacao?: {
     nota: number;
     comentario?: string;
