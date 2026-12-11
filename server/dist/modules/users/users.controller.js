@@ -15,7 +15,8 @@ const audit_js_1 = require("../../utils/audit.js");
 const groups_controller_js_1 = require("../groups/groups.controller.js");
 async function listProfiles(req, res) {
     try {
-        const resDb = await (0, database_js_1.query)('SELECT id, codigo, nome, descricao FROM perfis ORDER BY nome ASC');
+        const resDb = await (0, database_js_1.query)(`SELECT id, codigo, nome, descricao FROM perfis
+      ORDER BY CASE codigo WHEN 'master' THEN 1 WHEN 'colaborador' THEN 2 WHEN 'gestor' THEN 3 WHEN 'tecnico' THEN 4 WHEN 'desenvolvedor' THEN 5 ELSE 6 END, nome`);
         return res.json({ profiles: resDb.rows });
     }
     catch (error) {
@@ -133,7 +134,7 @@ async function listTechnicians(req, res) {
       JOIN perfis p ON p.id = u.perfil_id
       LEFT JOIN setores s ON s.id = u.setor_id
       LEFT JOIN chamados c ON c.tecnico_id = u.id
-      WHERE u.ativo = true AND (u.pode_atender = true OR p.codigo IN ('tecnico', 'gestor', 'master'))
+      WHERE u.ativo = true AND (u.pode_atender = true OR p.codigo IN ('tecnico', 'desenvolvedor', 'gestor', 'master'))
       ${groupFilter}
       GROUP BY u.id, u.nome, u.re, u.login, u.email, u.cargo, u.ativo, s.nome
       ORDER BY chamados_em_aberto ASC, u.nome ASC
@@ -165,11 +166,24 @@ async function syncUserGroups(userId, grupos) {
        SET papel = EXCLUDED.papel, ativo = true`, [userId, g.equipe_id, papel]);
     }
 }
+/** Somente o Administrador Master pode conceder o perfil Administrador Master. */
+async function profileCode(perfilId) {
+    if (!perfilId)
+        return null;
+    const r = await (0, database_js_1.query)('SELECT codigo FROM perfis WHERE id = $1', [perfilId]);
+    return r.rows[0]?.codigo ?? null;
+}
 async function createUser(req, res) {
     try {
         const { nome, re, login, email, senha, perfil_id, setor_id, pode_atender, cargo, grupos } = req.body;
         if (!nome || !re || !login || !senha || !perfil_id) {
             return res.status(400).json({ error: 'Preencha todos os campos obrigatórios' });
+        }
+        const novoPerfil = await profileCode(perfil_id);
+        if (!novoPerfil)
+            return res.status(400).json({ error: 'Perfil de acesso inválido' });
+        if (novoPerfil === 'master' && req.user.perfil_codigo !== 'master') {
+            return res.status(403).json({ error: 'Somente o Administrador Master pode conceder este perfil.' });
         }
         const checkExists = await (0, database_js_1.query)('SELECT id FROM usuarios WHERE login = $1 OR re = $2', [
             login.trim().toLowerCase(),
@@ -197,7 +211,7 @@ async function createUser(req, res) {
         if (Array.isArray(grupos)) {
             await syncUserGroups(newUser.id, grupos);
         }
-        await (0, audit_js_1.logAudit)(req, req.user.id, 'criacao_usuario', 'usuarios', newUser.id, null, newUser);
+        await (0, audit_js_1.logAudit)(req, req.user.id, 'criacao_usuario', 'usuarios', newUser.id, null, { ...newUser, perfil_codigo: novoPerfil });
         return res.status(201).json({ user: newUser });
     }
     catch (error) {
@@ -224,6 +238,15 @@ async function updateUser(req, res) {
             }
             if (perfil_id && perfil_id !== current.perfil_id && req.user.perfil_codigo !== 'master') {
                 return res.status(403).json({ error: 'Somente o próprio Master pode alterar atributos do Administrador Master.' });
+            }
+        }
+        let novoPerfil = null;
+        if (perfil_id && perfil_id !== current.perfil_id) {
+            novoPerfil = await profileCode(perfil_id);
+            if (!novoPerfil)
+                return res.status(400).json({ error: 'Perfil de acesso inválido' });
+            if (novoPerfil === 'master' && req.user.perfil_codigo !== 'master') {
+                return res.status(403).json({ error: 'Somente o Administrador Master pode conceder este perfil.' });
             }
         }
         let senhaHash = current.senha_hash;
@@ -263,7 +286,11 @@ async function updateUser(req, res) {
         if (Array.isArray(grupos)) {
             await syncUserGroups(id, grupos);
         }
-        await (0, audit_js_1.logAudit)(req, req.user.id, 'edicao_usuario', 'usuarios', id, current, updated.rows[0]);
+        const { senha_hash: _hash, ...currentSafe } = current; // nunca registrar o hash da senha na auditoria
+        await (0, audit_js_1.logAudit)(req, req.user.id, 'edicao_usuario', 'usuarios', id, currentSafe, updated.rows[0]);
+        if (novoPerfil && novoPerfil !== current.perfil_codigo) {
+            await (0, audit_js_1.logAudit)(req, req.user.id, 'alteracao_perfil_usuario', 'usuarios', id, { perfil_codigo: current.perfil_codigo, perfil_id: current.perfil_id }, { perfil_codigo: novoPerfil, perfil_id });
+        }
         return res.json({ user: updated.rows[0] });
     }
     catch (error) {

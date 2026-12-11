@@ -13,7 +13,7 @@ const database_js_1 = require("./database.js");
 const groups_controller_js_1 = require("../modules/groups/groups.controller.js");
 let io = null;
 function isStaffUser(u) {
-    return u.perfil_codigo === 'master' || u.pode_atender || ['tecnico', 'gestor'].includes(u.perfil_codigo);
+    return u.perfil_codigo === 'master' || u.pode_atender || ['tecnico', 'desenvolvedor', 'gestor'].includes(u.perfil_codigo);
 }
 function initSocketIO(httpServer) {
     io = new socket_io_1.Server(httpServer, {

@@ -30,6 +30,7 @@ const groups_routes_js_1 = __importDefault(require("./modules/groups/groups.rout
 const forms_routes_js_1 = __importDefault(require("./modules/forms/forms.routes.js"));
 const extensions_routes_js_1 = __importDefault(require("./modules/extensions/extensions.routes.js"));
 const dev_routes_js_1 = __importDefault(require("./modules/dev/dev.routes.js"));
+const agendamento_routes_js_1 = __importDefault(require("./modules/integracoes/agendamento.routes.js"));
 exports.app = (0, express_1.default)();
 exports.server = http_1.default.createServer(exports.app);
 // Inicializar Socket.IO no mesmo servidor HTTP
@@ -96,6 +97,7 @@ exports.app.use('/api/groups', groups_routes_js_1.default);
 exports.app.use('/api/forms', forms_routes_js_1.default);
 exports.app.use('/api/extensions', extensions_routes_js_1.default);
 exports.app.use('/api/dev', dev_routes_js_1.default);
+exports.app.use('/api/integracoes/agendamento', agendamento_routes_js_1.default);
 // Tratamento de 404 exclusivo para rotas da API (não cai no fallback do React)
 exports.app.use('/api', (req, res) => {
     res.status(404).json({ error: 'Endpoint não encontrado na API do SIC' });

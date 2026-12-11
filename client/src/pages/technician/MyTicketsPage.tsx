@@ -459,12 +459,17 @@ export const MyTicketsPage: React.FC = () => {
                 {tickets.map((t) => {
                   const isUrgent = t.prioridade === 'urgente';
                   const hasUnread = (t.mensagens_nao_lidas || 0) > 0;
+                  const isHighlighted = Boolean(t.destaque_tecnico);
 
                   return (
                     <tr
                       key={t.id}
                       className={`group hover:bg-blue-50/40 transition-colors ${
-                        isUrgent ? 'bg-rose-50/30' : ''
+                        isHighlighted
+                          ? 'bg-amber-50/70 ring-1 ring-inset ring-amber-300/80'
+                          : isUrgent
+                            ? 'bg-rose-50/30'
+                            : ''
                       }`}
                     >
                       {/* Protocolo */}
@@ -481,6 +486,11 @@ export const MyTicketsPage: React.FC = () => {
                             />
                           )}
                         </button>
+                        {isHighlighted && (
+                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold font-sans uppercase tracking-wide">
+                            Solicitante respondeu
+                          </span>
+                        )}
                       </td>
 
                       {/* Chamado & Categoria */}
@@ -488,9 +498,14 @@ export const MyTicketsPage: React.FC = () => {
                         <div className="font-semibold text-slate-900 line-clamp-1 group-hover:text-blue-600">
                           {t.titulo}
                         </div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                        <div className="text-[11px] text-slate-500 flex items-center flex-wrap gap-1 mt-0.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
                           {t.categoria_nome}
+                          {t.categoria_slug === 'manutencao' && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              {t.area_manutencao || 'Não informado'}
+                            </span>
+                          )}
                           {hasUnread && (
                             <span className="ml-1 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                               {t.mensagens_nao_lidas} nova(s) msg

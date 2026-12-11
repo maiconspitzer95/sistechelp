@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { Ticket, Category, Sector, Group } from '../../types';
 import { MeetingSupportBadge, meetingRowClass } from '../../components/common/MeetingSupport';
+import { CategoryReclassifyModal } from '../../components/CategoryReclassifyModal';
 import {
   Inbox,
   UserCheck,
@@ -63,6 +64,8 @@ export const TechnicianQueuePage: React.FC = () => {
   const [selectedTech, setSelectedTech] = useState('');
   const [selectedPeriod, setSelectedPeriod] = useState('');
   const [selectedSort, setSelectedSort] = useState('recentes');
+  const [selectedMaintenanceArea, setSelectedMaintenanceArea] = useState('');
+  const [maintenanceAreas, setMaintenanceAreas] = useState<{ id: string; nome: string; ativo?: boolean }[]>([]);
 
   // Modal de Transferência
   const [transferTicket, setTransferTicket] = useState<Ticket | null>(null);
@@ -70,6 +73,7 @@ export const TechnicianQueuePage: React.FC = () => {
   const [transferReason, setTransferReason] = useState('');
   const [transferring, setTransferring] = useState(false);
   const [transferError, setTransferError] = useState('');
+  const [reclassifyTicketTarget, setReclassifyTicketTarget] = useState<Ticket | null>(null);
 
   // Notificação/Alerta de concorrência ou sucesso
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
@@ -91,14 +95,16 @@ export const TechnicianQueuePage: React.FC = () => {
   // Carregar listas auxiliares
   const loadAuxData = useCallback(async () => {
     try {
-      const [catsRes, sectsRes, techsRes] = await Promise.all([
+      const [catsRes, sectsRes, techsRes, maintRes] = await Promise.all([
         api.getCategories(true),
         api.getSectors(true),
         api.getTechnicians(),
+        api.getFormOptions('?category=manutencao&field=area_manutencao&all=true').catch(() => ({ options: [] })),
       ]);
       setCategories(catsRes.categories || []);
       setSectors(sectsRes.sectors || []);
       setTechnicians(techsRes.technicians || []);
+      setMaintenanceAreas(maintRes.options || []);
     } catch (err) {
       console.error('Erro ao carregar dados auxiliares:', err);
     }
@@ -136,6 +142,9 @@ export const TechnicianQueuePage: React.FC = () => {
         if (selectedPeriod) {
           params.append('periodo', selectedPeriod);
         }
+        if (selectedMaintenanceArea) {
+          params.append('area_manutencao', selectedMaintenanceArea);
+        }
         if (selectedSort) {
           params.append('sort', selectedSort);
         }
@@ -163,6 +172,7 @@ export const TechnicianQueuePage: React.FC = () => {
       selectedSector,
       selectedTech,
       selectedPeriod,
+      selectedMaintenanceArea,
       selectedSort,
       search,
     ]
@@ -261,6 +271,7 @@ export const TechnicianQueuePage: React.FC = () => {
     setSelectedSector('');
     setSelectedTech('');
     setSelectedPeriod('');
+    setSelectedMaintenanceArea('');
     setSelectedSort('recentes');
     setPage(1);
   };
@@ -273,6 +284,7 @@ export const TechnicianQueuePage: React.FC = () => {
     selectedSector !== '' ||
     selectedTech !== '' ||
     selectedPeriod !== '' ||
+    selectedMaintenanceArea !== '' ||
     selectedSort !== 'recentes';
 
   const getTimeOpen = (dateStr: string) => {
@@ -826,6 +838,31 @@ export const TechnicianQueuePage: React.FC = () => {
               <option value="reuniao">Horário de suporte a reuniões</option>
             </select>
           </div>
+
+          {/* Área de Manutenção */}
+          {maintenanceAreas.length > 0 && (
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                Área de manutenção
+              </label>
+              <select
+                value={selectedMaintenanceArea}
+                onChange={(e) => {
+                  setSelectedMaintenanceArea(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                <option value="">Todas</option>
+                {maintenanceAreas.map((a) => (
+                  <option key={a.id} value={a.nome}>
+                    {a.nome}{a.ativo === false ? ' (Inativa)' : ''}
+                  </option>
+                ))}
+                <option value="nao_informado">Não informado</option>
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Indicador de Filtros Ativos + Botão de Limpar */}
@@ -914,9 +951,14 @@ export const TechnicianQueuePage: React.FC = () => {
                         <div className="font-semibold text-slate-900 line-clamp-1 group-hover:text-blue-600">
                           {t.titulo}
                         </div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                        <div className="text-[11px] text-slate-500 flex items-center flex-wrap gap-1 mt-0.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
                           {t.categoria_nome}
+                          {t.categoria_slug === 'manutencao' && (
+                            <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              {t.area_manutencao || 'Não informado'}
+                            </span>
+                          )}
                           {(t.mensagens_nao_lidas || 0) > 0 && (
                             <span className="ml-1 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                               {t.mensagens_nao_lidas} nova(s) msg
@@ -995,6 +1037,17 @@ export const TechnicianQueuePage: React.FC = () => {
                             >
                               <ArrowLeftRight className="w-3 h-3 text-slate-500" />
                               Transferir
+                            </button>
+                          )}
+
+                          {!['concluido', 'cancelado'].includes(t.status) && (
+                            <button
+                              onClick={() => setReclassifyTicketTarget(t)}
+                              title="Alterar categoria do chamado"
+                              className="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 font-semibold text-xs inline-flex items-center gap-1 transition-all"
+                            >
+                              <ArrowLeftRight className="w-3 h-3 text-amber-600" />
+                              Categoria
                             </button>
                           )}
 
@@ -1143,6 +1196,21 @@ export const TechnicianQueuePage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal de Reclassificação de Categoria */}
+      {reclassifyTicketTarget && (
+        <CategoryReclassifyModal
+          ticket={reclassifyTicketTarget}
+          onClose={() => setReclassifyTicketTarget(null)}
+          onSuccess={() => {
+            setReclassifyTicketTarget(null);
+            setSuccessToast('Categoria do chamado atualizada com sucesso!');
+            setTimeout(() => setSuccessToast(null), 4000);
+            loadStats();
+            loadQueue(true);
+          }}
+        />
       )}
     </div>
   );

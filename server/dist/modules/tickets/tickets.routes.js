@@ -15,12 +15,17 @@ router.get('/queue-stats', auth_js_1.authMiddleware, tickets_controller_js_1.get
 router.get('/my-stats', auth_js_1.authMiddleware, tickets_controller_js_1.getMyAssignedStats);
 router.get('/my-assigned', auth_js_1.authMiddleware, tickets_controller_js_1.getMyAssignedTickets);
 router.get('/:id', auth_js_1.authMiddleware, tickets_controller_js_1.getTicket);
+router.get('/:id/pdf', auth_js_1.authMiddleware, tickets_controller_js_1.exportTicketPdf);
 router.get('/:id/attachments/:attachmentId', auth_js_1.authMiddleware, tickets_controller_js_1.getTicketAttachment);
 router.get('/:id/attachments/:attachmentId/preview', auth_js_1.authMiddleware, tickets_controller_js_1.getTicketAttachment);
 router.get('/:id/attachments/:attachmentId/download', auth_js_1.authMiddleware, tickets_controller_js_1.getTicketAttachment);
 router.post('/', auth_js_1.authMiddleware, attachments_js_1.uploadTicketAttachments, tickets_controller_js_1.createTicket);
 router.post('/:id/assign', auth_js_1.authMiddleware, tickets_controller_js_1.assignTicket);
+router.post('/:id/return-to-queue', auth_js_1.authMiddleware, tickets_controller_js_1.returnTicketToQueue);
 router.post('/:id/status', auth_js_1.authMiddleware, tickets_controller_js_1.updateStatus);
 router.post('/:id/resolve', auth_js_1.authMiddleware, tickets_controller_js_1.resolveTicket);
 router.post('/:id/complete', auth_js_1.authMiddleware, tickets_controller_js_1.completeTicket);
+router.post('/:id/reopen', auth_js_1.authMiddleware, tickets_controller_js_1.reopenTicket);
+router.post('/:id/rate', auth_js_1.authMiddleware, tickets_controller_js_1.rateTicket);
+router.post('/:id/reclassify', auth_js_1.authMiddleware, tickets_controller_js_1.reclassifyTicket);
 exports.default = router;

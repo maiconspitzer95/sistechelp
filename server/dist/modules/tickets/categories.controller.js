@@ -3,14 +3,19 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.listCategories = listCategories;
 exports.getCategoryBySlug = getCategoryBySlug;
 const database_js_1 = require("../../config/database.js");
+const schemaFeatures_js_1 = require("../../utils/schemaFeatures.js");
 async function listCategories(req, res) {
     try {
+        // Categorias de uso interno (ex.: "Suporte a reuniões", aberta só pela integração com o Agendamento de Salas)
+        // não aparecem para abertura de chamados; filtros da fila e telas administrativas pedem incluir_internas=true.
+        const incluirInternas = req.query.incluir_internas === 'true';
+        const integracao = await (0, schemaFeatures_js_1.temIntegracaoAgendamento)();
         const catSql = `
-      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo, c.grupo_atendimento_id,
+      SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ordem, c.ativo, c.grupo_atendimento_id${integracao ? ', c.uso_interno' : ''},
              s.id as setor_id, s.nome as setor_nome
       FROM categorias c
       LEFT JOIN setores s ON s.id = c.setor_responsavel_id
-      WHERE c.ativo = true
+      WHERE c.ativo = true ${integracao && !incluirInternas ? 'AND c.uso_interno = false' : ''}
       ORDER BY c.ordem ASC, c.nome ASC
     `;
         const categories = (await (0, database_js_1.query)(catSql)).rows;
@@ -40,11 +45,12 @@ async function listCategories(req, res) {
 async function getCategoryBySlug(req, res) {
     try {
         const { slug } = req.params;
+        const integracao = await (0, schemaFeatures_js_1.temIntegracaoAgendamento)();
         const catRes = await (0, database_js_1.query)(`SELECT c.id, c.nome, c.slug, c.descricao, c.icone, c.sla_horas, c.ativo, c.grupo_atendimento_id,
               s.id as setor_id, s.nome as setor_nome
        FROM categorias c
        LEFT JOIN setores s ON s.id = c.setor_responsavel_id
-       WHERE c.slug = $1 AND c.ativo = true`, [slug]);
+       WHERE c.slug = $1 AND c.ativo = true${integracao ? ' AND c.uso_interno = false' : ''}`, [slug]);
         if (catRes.rows.length === 0) {
             return res.status(404).json({ error: 'Categoria não encontrada' });
         }

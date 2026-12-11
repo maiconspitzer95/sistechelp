@@ -27,4 +27,12 @@ exports.env = {
     JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
     UPLOAD_DIR: process.env.UPLOAD_DIR || 'uploads',
     MAX_FILE_SIZE_MB: process.env.MAX_FILE_SIZE_MB ? parseInt(process.env.MAX_FILE_SIZE_MB, 10) : 15,
+    // Integração com o Sistema de Agendamento de Salas (token exclusivo; nunca versionar o valor)
+    AGENDAMENTO_INTEGRATION_TOKEN: process.env.AGENDAMENTO_INTEGRATION_TOKEN || '',
+    // Antecedência padrão do suporte a reuniões, usada quando o Agendamento não informar a sua
+    TI_SUPPORT_ADVANCE_MINUTES: Number.isFinite(parseInt(process.env.TI_SUPPORT_ADVANCE_MINUTES || '', 10))
+        ? parseInt(process.env.TI_SUPPORT_ADVANCE_MINUTES, 10)
+        : 15,
+    // Fuso horário em que o Agendamento registra data e horário das reuniões
+    INTEGRACAO_TIMEZONE: process.env.INTEGRACAO_TIMEZONE || 'America/Sao_Paulo',
 };

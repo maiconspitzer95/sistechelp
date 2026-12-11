@@ -17,9 +17,17 @@ export async function listFormOptions(req: AuthRequest, res: Response) {
              cf.nome_campo, cf.rotulo as campo_rotulo,
              c.slug as categoria_slug, c.nome as categoria_nome,
              (
-               SELECT count(*)::int 
-               FROM respostas_formulario rf 
-               WHERE rf.dados->>cf.nome_campo = o.nome
+               SELECT count(DISTINCT src.chamado_id)::int
+               FROM (
+                 SELECT rf.chamado_id
+                 FROM respostas_formulario rf
+                 WHERE rf.dados->>cf.nome_campo = o.nome
+                 UNION ALL
+                 SELECT ch.id AS chamado_id
+                 FROM chamados ch
+                 WHERE cf.nome_campo = 'area_manutencao'
+                   AND ch.area_manutencao = o.nome
+               ) src
              ) as total_chamados_vinculados
       FROM opcoes_campo_formulario o
       JOIN campos_formulario cf ON cf.id = o.campo_id
@@ -245,9 +253,17 @@ export async function deleteFormOption(req: AuthRequest, res: Response) {
 
     // Verificar se existem chamados históricos que utilizaram esta opção
     const checkVinculos = await query(
-      `SELECT count(*)::int as total 
-       FROM respostas_formulario 
-       WHERE dados->>$1 = $2`,
+      `SELECT count(DISTINCT src.chamado_id)::int as total
+       FROM (
+         SELECT rf.chamado_id
+         FROM respostas_formulario rf
+         WHERE rf.dados->>$1 = $2
+         UNION ALL
+         SELECT ch.id AS chamado_id
+         FROM chamados ch
+         WHERE $1 = 'area_manutencao'
+           AND ch.area_manutencao = $2
+       ) src`,
       [opcao.nome_campo, opcao.nome]
     );
 

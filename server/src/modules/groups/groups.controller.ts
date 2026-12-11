@@ -4,14 +4,19 @@ import { AuthRequest } from '../../middlewares/auth.js';
 import { logAudit } from '../../utils/audit.js';
 
 // Helper de verificação de permissões e grupos do usuário autenticado
-export async function getUserGroupPermissions(userId: string, perfilCodigo: string): Promise<{
+export async function getUserGroupPermissions(
+  userId: string,
+  perfilCodigo: string,
+  dbClient?: { query: (sql: string, params?: any[]) => Promise<any> }
+): Promise<{
   isMaster: boolean;
   groupIds: string[];
   isManager: boolean;
   roles: Record<string, string>;
 }> {
+  const exec = dbClient ? dbClient.query.bind(dbClient) : query;
   if (perfilCodigo === 'master') {
-    const allGroups = await query('SELECT id FROM equipes_atendimento WHERE ativo = true');
+    const allGroups = await exec('SELECT id FROM equipes_atendimento WHERE ativo = true');
     const ids = allGroups.rows.map((r: any) => r.id);
     return {
       isMaster: true,
@@ -21,14 +26,14 @@ export async function getUserGroupPermissions(userId: string, perfilCodigo: stri
     };
   }
 
-  const res = await query(`
+  const res = await exec(`
     SELECT ue.equipe_id, ue.papel, ea.gestor_id
     FROM usuarios_equipes ue
     JOIN equipes_atendimento ea ON ea.id = ue.equipe_id
     WHERE ue.usuario_id = $1 AND ue.ativo = true AND ea.ativo = true
   `, [userId]);
 
-  const managed = await query('SELECT id FROM equipes_atendimento WHERE gestor_id=$1 AND ativo=true',[userId]);
+  const managed = await exec('SELECT id FROM equipes_atendimento WHERE gestor_id=$1 AND ativo=true',[userId]);
   const groupIds = [...new Set([...res.rows.map((r: any) => r.equipe_id),...managed.rows.map((r:any)=>r.id)])];
   const roles: Record<string, string> = {};
   res.rows.forEach((r: any) => {
